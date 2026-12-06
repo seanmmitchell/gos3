@@ -17,8 +17,6 @@ minimumReleaseAgeExclude:
   # Security releases; cooldown ends on 2026-11-03 and 2026-11-05.
   - happy-dom@21.0.4
   - serialize-javascript@7.1.3
-  # Forge HTTP/TLS and signature verification fixes; cooldown ends 2026-11-18.
-  - node-forge@1.4.3
   # Nuxt 4.6.4 and required transitive fixes; cooldown ends 2026-11-16.
   - nuxt@4.6.4
   - impound@1.2.1
@@ -40,10 +38,13 @@ minimumReleaseAgeExclude:
   - '@nuxt/vite-server@4.6.4'
   - '@nuxt/nitro-server@4.6.4'
   # GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249; cooldown ends 2026-11-10.
-  - glob@14.0.2
-  - minimatch@11.0.1
   - path-scurry@3.0.0
   - '@isaacs/nonrecursive-glob-match@1.0.1'
+  # December 2026 advisories (see overrides); cooldown ends 2026-12-07 for
+  # node-forge and 2026-12-12 for cross-spawn and tar.
+  - node-forge@1.4.4
+  - cross-spawn@7.1.1
+  - tar@8.0.2
 
 # Refuse a version published with weaker trust evidence (e.g. without the
 # provenance or trusted publisher of earlier releases): a typical sign of a
@@ -94,10 +95,25 @@ overrides:
   serialize-javascript: 7.1.3
   # 1.4.3 fixes HTTP ReDoS, TLS client crashes and Ed25519 verification;
   # it also includes the earlier nested DigestAlgorithm signature forgery fix.
-  node-forge: 1.4.3
-  # GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249: fixed glob and matcher.
-  glob: 14.0.2
-  minimatch: 11.0.1
+  # 1.4.4 fixes GHSA-w73w-hhm4-q25p.
+  node-forge: 1.4.4
+  # GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249, GHSA-qxr8-q827-836c,
+  # GHSA-c6wh-w8c3-cv3g, GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4: fixed
+  # glob and matcher (test-only, via js-beautify). Oldest fixed releases.
+  glob: 14.0.6
+  minimatch: 11.0.8
+  # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f:
+  # command injection, via execa in Nuxt devtools-kit. Oldest fixed release.
+  cross-spawn: 7.1.1
+  # GHSA-37g9-w4hg-h9qr: via happy-dom (test DOM). Oldest fixed release.
+  ws: 8.23.0
+  # GHSA-6jpm-p5cq-9q44: via Vite. Oldest fixed release.
+  terser: 5.51.3
+  # tar 7.x has no fix for the December 2026 extraction advisories
+  # (GHSA-25mm-r35j-6hgm and others; 8.0.2 is the oldest release fixing all).
+  # node-pre-gyp only loads tar in its install/package commands; Nitro's file
+  # tracer (@vercel/nft) uses only its binary locator, so tar 8 is never run.
+  '@mapbox/node-pre-gyp>tar': 8.0.2
   '@isaacs/nonrecursive-glob-match': 1.0.1
   # GHSA-gcqx-w48m-w2h4 lists deepmerge >=4.2.0, but the same prototype-key
   # behavior reproduces on 4.1.1. Rollup's node resolver is the only consumer.
