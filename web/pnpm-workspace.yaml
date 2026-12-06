@@ -40,9 +40,7 @@ minimumReleaseAgeExclude:
   # GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249; cooldown ends 2026-11-10.
   - path-scurry@3.0.0
   - '@isaacs/nonrecursive-glob-match@1.0.1'
-  # December 2026 advisories (see overrides); cooldown ends 2026-12-07 for
-  # node-forge and 2026-12-12 for cross-spawn and tar.
-  - node-forge@1.4.4
+  # December 2026 advisories (see overrides); cooldown ends 2026-12-12.
   - cross-spawn@7.1.1
   - tar@8.0.2
 
@@ -64,6 +62,11 @@ blockExoticSubdeps: true
 overrides:
   # Retain the previously accepted release while Socket blocks 0.2.119.
   lib0: 0.2.118
+  # Retain the previously accepted releases while Socket flags graceful-fs
+  # 4.2.12 (via Tailwind's enhanced-resolve) and nostics 1.4.0 (Nuxt
+  # diagnostics); the dependents accept both.
+  graceful-fs: 4.2.11
+  nostics: 1.3.0
   # Nuxt devtools (disabled in nuxt.config.ts) pulls simple-git:
   # GHSA-x6jw-m9v5-85vh, GHSA-858h-whjf-mvg5, GHSA-v5rq-49vh-5v5c.
   simple-git: ^4.0.2
@@ -95,8 +98,9 @@ overrides:
   serialize-javascript: 7.1.3
   # 1.4.3 fixes HTTP ReDoS, TLS client crashes and Ed25519 verification;
   # it also includes the earlier nested DigestAlgorithm signature forgery fix.
-  # 1.4.4 fixes GHSA-w73w-hhm4-q25p.
-  node-forge: 1.4.4
+  # (GHSA-w73w-hhm4-q25p, low, is fixed in 1.4.4: raise it once that release
+  # is past the cooldown and Socket's release-age check.)
+  node-forge: 1.4.3
   # GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249, GHSA-qxr8-q827-836c,
   # GHSA-c6wh-w8c3-cv3g, GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4: fixed
   # glob and matcher (test-only, via js-beautify). Oldest fixed releases.
