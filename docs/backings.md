@@ -234,7 +234,9 @@ backing are managed on its own page (see
   prefix holding gos3 data without a marker, a service without conditional
   writes, credentials the service refuses, a missing bucket or a wrong
   region. An endpoint that is this server itself is refused too (`400`):
-  its data would be stored back into the same server. A service that does
+  its data would be stored back into the same server. So is an endpoint
+  that is, or resolves to, a cloud metadata, unspecified, multicast or
+  broadcast address (`address not allowed`); gos3 never connects to those. A service that does
   not answer at all fails the change with `503` once the 30 seconds are up.
 
 ## Choosing the backing of a bucket

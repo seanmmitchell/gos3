@@ -256,6 +256,9 @@ func TestValidateS3(t *testing.T) {
 			c.Storage.Backings[0].S3.Endpoint, c.Storage.Backings[0].S3.HomePrefix = "http://minio:9001", ""
 		},
 		"two backings without homes": func(c *Config) { local(c); local(c); c.Storage.Backings[3].Name = "loc2" },
+		"loopback and LAN endpoints": func(c *Config) {
+			c.Storage.S3.Endpoint, c.Storage.Backings[0].S3.Endpoint = "http://127.0.0.1:9000", "http://192.168.1.20:9000"
+		},
 	} {
 		c := good()
 		mod(&c)
@@ -274,6 +277,10 @@ func TestValidateS3(t *testing.T) {
 		{"endpoint userinfo", func(c *Config) { c.Storage.S3.Endpoint = "http://u:p@minio:9000" }, `"http://<redacted>@minio:9000"`},
 		{"endpoint scheme", func(c *Config) { c.Storage.S3.Endpoint = "ftp://minio" }, "storage.s3.endpoint"},
 		{"endpoint fragment", func(c *Config) { c.Storage.S3.Endpoint = "http://minio#x" }, "storage.s3.endpoint"},
+		{"endpoint metadata", func(c *Config) { c.Storage.S3.Endpoint = "http://169.254.169.254" }, "storage.s3.endpoint: \"http://169.254.169.254\": address not allowed"},
+		{"endpoint mapped metadata", func(c *Config) { c.Storage.Backings[0].S3.Endpoint = "http://[::ffff:169.254.169.254]:80" },
+			"storage.backings[0].s3.endpoint: \"http://[::ffff:169.254.169.254]:80\": address not allowed"},
+		{"endpoint unspecified", func(c *Config) { c.Storage.S3.Endpoint = "http://0.0.0.0:9000" }, "storage.s3.endpoint: \"http://0.0.0.0:9000\": address not allowed"},
 		{"region", func(c *Config) { c.Storage.S3.Region = "EU West" }, "storage.s3.region"},
 		{"no home without system dir", func(c *Config) { c.Storage.Backings[0].S3.HomeBucket, c.Storage.Backings[0].S3.HomePrefix = "", "" },
 			"storage.backings[0].s3: an s3 backing without home_bucket keeps its records in the system directory; set storage.path or home_bucket"},

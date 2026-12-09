@@ -74,9 +74,10 @@ func (a *api) putBackingConfig(rc *reqCtx) (int, any, error) {
 }
 
 // checkBackingEndpoints refuses (400) an s3 backing of in whose endpoint
-// is new or changed and is this server (see checkNotSelf): the backing
-// would store its data back into this server. Unchanged endpoints are not
-// probed again.
+// is new or changed and is, or resolves to, an address gos3 never
+// connects to (see checkEndpointAddr), or is this server (see
+// checkNotSelf): the backing would store its data back into this server.
+// Unchanged endpoints are not checked again.
 func (a *api) checkBackingEndpoints(rc *reqCtx, r *multi.Router, in multi.BackingConfiguration) error {
 	current := map[string]string{} // backing name -> configured s3 endpoint
 	if cur, err := r.BackingConfiguration(); err == nil {
@@ -96,6 +97,9 @@ func (a *api) checkBackingEndpoints(rc *reqCtx, r *multi.Router, in multi.Backin
 		}
 		if old, ok := current[strings.TrimSpace(d.Name)]; ok && old == ep {
 			continue
+		}
+		if err := checkEndpointAddr(rc.ctx, ep); err != nil {
+			return err
 		}
 		if err := a.checkNotSelf(rc.ctx, ep); err != nil {
 			return err

@@ -55,6 +55,7 @@ discovery of gos3 servers on the network.
 | `internal/metrics/` | request metrics + Prometheus exposition | s3-core |
 | `internal/admin/` | admin JSON API | admin |
 | `internal/discovery/` | mDNS, beacon, seeds, DNS SRV, scan, peer table | discovery |
+| `internal/netguard/` | address guard of outgoing connections to chosen addresses (discovery probes, admin relay, s3 backings, backing self check): no cloud metadata, unspecified, multicast or broadcast addresses | discovery |
 | `web/` | Nuxt 4 web UI | ui-* |
 | `test/e2e/` | end-to-end tests with aws-sdk-go-v2 + minio-go against a real server | integration |
 | `test/compat/` | boto3 / AWS CLI compatibility suite against a real binary (`run.sh`) | compat |

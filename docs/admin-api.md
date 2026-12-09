@@ -514,7 +514,9 @@ gives 503.
 Invalid names, duplicate directories, overlapping s3 bucket prefixes,
 invalid s3 settings (errors name the field) and invalid defaults return 400
 `InvalidRequest`, as does an s3 endpoint that is this server itself (one of
-its advertised URLs, or a URL whose `/_gos3/info` reports this server's ID).
+its advertised URLs, or a URL whose `/_gos3/info` reports this server's ID)
+or whose host is, or resolves to, a cloud metadata, unspecified, multicast
+or broadcast address (message containing `address not allowed`).
 Replacing or removing a backing holding a bucket, replica, move target,
 pending cleanup, or untracked bucket returns 409 `Conflict`. New backings
 must have no existing buckets (409). A failed open or save leaves the

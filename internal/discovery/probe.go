@@ -12,10 +12,11 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/seanmmitchell/gos3/internal/netguard"
 )
 
 // MaxInfoSize bounds the /_gos3/info document accepted by probes.
@@ -36,88 +37,13 @@ var ErrNotGos3 = errors.New("discovery: not a gos3 server")
 
 // ErrBlockedAddress is returned (wrapped) when a probe target is, or
 // resolves to, an address discovery never contacts: cloud metadata
-// services and unspecified, multicast and broadcast addresses.
-var ErrBlockedAddress = errors.New("discovery: address not allowed")
-
-// metadataAddrs are the instance metadata endpoints of the big clouds (AWS
-// IMDS and the ECS/EKS credential endpoints, the EKS Pod Identity agent
-// also over IPv6; GCP, Azure, OCI and OpenStack
-// share 169.254.169.254; GCP's IPv6 endpoint; Tencent Cloud; the Azure
-// WireServer; OCI's legacy endpoint; Alibaba uses 100.100.100.200). It
-// matches the standalone UI's list (web/server/utils/discovery/netguard.ts).
-// Other link-local addresses stay allowed: zeroconf networks use them.
-var metadataAddrs = []netip.Addr{
-	netip.MustParseAddr("169.254.169.254"),
-	netip.MustParseAddr("169.254.170.2"),
-	netip.MustParseAddr("169.254.170.23"),
-	netip.MustParseAddr("169.254.0.23"),
-	netip.MustParseAddr("168.63.129.16"),
-	netip.MustParseAddr("192.0.0.192"),
-	netip.MustParseAddr("fd00:ec2::254"),
-	netip.MustParseAddr("fd00:ec2::23"),
-	netip.MustParseAddr("fd20:ce::254"),
-	netip.MustParseAddr("100.100.100.200"),
-}
-
-// ipv4CompatPrefix holds the deprecated IPv4-compatible IPv6 addresses
-// (RFC 4291 §2.5.5.1), checked like NAT64 addresses.
-var ipv4CompatPrefix = netip.MustParsePrefix("::/96")
-
-// nat64Prefixes are the well-known NAT64 prefix and the local-use NAT64
-// prefix (RFC 8215): an address in them reaches the IPv4 address in its
-// low 32 bits.
-var nat64Prefixes = []netip.Prefix{
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-}
-
-// blockedProbeAddr reports whether discovery must never connect to ip:
-// metadata addresses, unspecified addresses (including 0.0.0.0/8),
-// multicast addresses and the IPv4 limited broadcast address, also in their
-// IPv4-mapped, IPv4-compatible and NAT64 forms.
-func blockedProbeAddr(ip netip.Addr) bool {
-	ip = ip.WithZone("").Unmap()
-	// NAT64 and deprecated IPv4-compatible (::a.b.c.d; not :: or ::1)
-	// addresses reach the IPv4 address in their low 32 bits.
-	compat := ipv4CompatPrefix.Contains(ip) && ip != netip.IPv6Unspecified() && ip != netip.IPv6Loopback()
-	if compat || slices.ContainsFunc(nat64Prefixes, func(p netip.Prefix) bool { return p.Contains(ip) }) {
-		b := ip.As16()
-		if blockedProbeAddr(netip.AddrFrom4([4]byte(b[12:]))) {
-			return true
-		}
-	}
-	switch {
-	case !ip.IsValid(), ip.IsUnspecified(), ip.IsMulticast():
-		return true
-	case ip.Is4() && ip.As4()[0] == 0: // 0.0.0.0/8, "this network"
-		return true
-	case ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}):
-		return true
-	}
-	return slices.Contains(metadataAddrs, ip)
-}
-
-func blockedAddrError(ip netip.Addr) error {
-	return fmt.Errorf("%w: %s is a cloud metadata, unspecified, multicast or broadcast address", ErrBlockedAddress, ip)
-}
-
-// checkDialAddr is the dialer's Control hook. It runs for every connection
-// attempt with the resolved "ip:port", after any DNS lookup, so a name that
-// resolves to a blocked address is refused as well as a literal one.
-func checkDialAddr(_ context.Context, _, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return fmt.Errorf("%w: unexpected dial address %q", ErrBlockedAddress, clip(address, 64))
-	}
-	if blockedProbeAddr(ap.Addr()) {
-		return blockedAddrError(ap.Addr())
-	}
-	return nil
-}
+// services and unspecified, multicast and broadcast addresses
+// (netguard.Blocked). It is netguard.ErrBlockedAddress.
+var ErrBlockedAddress = netguard.ErrBlockedAddress
 
 // prober fetches identity documents. It never uses an HTTP proxy (discovery
 // targets are LAN addresses), never follows redirects, never connects to a
-// blocked address (blockedProbeAddr, checked after DNS resolution) and never
+// blocked address (netguard.Blocked, checked after DNS resolution) and never
 // reuses connections, so no goroutines outlive a probe.
 type prober struct {
 	client *http.Client
@@ -131,7 +57,7 @@ func newProber() *prober {
 		dialer: &net.Dialer{
 			Timeout:        10 * time.Second,
 			KeepAlive:      -1,
-			ControlContext: checkDialAddr,
+			ControlContext: netguard.CheckDial,
 		},
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
@@ -173,9 +99,9 @@ func (p *prober) dialContext(ctx context.Context, network, address string) (net.
 		if ip.Is4In6() {
 			ip = ip.Unmap()
 		}
-		if blockedProbeAddr(ip) {
+		if err := netguard.CheckIP(ip); err != nil {
 			if firstErr == nil {
-				firstErr = blockedAddrError(ip)
+				firstErr = err
 			}
 			continue
 		}

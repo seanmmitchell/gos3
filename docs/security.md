@@ -483,7 +483,14 @@ nothing else, and protect them like the data directory.
   `admin:GetConfig` and changing it `admin:UpdateConfig` at service level;
   an administrator who can change backings can point a backing at any
   S3 service, so treat it like root. An endpoint that is this server
-  itself is refused. The remote buckets and containers of a backing are
+  itself is refused. The s3 backings' client and the self check never
+  connect to the addresses discovery refuses (cloud metadata services,
+  unspecified, multicast and broadcast addresses, checked on every
+  connection after DNS resolution), so an endpoint cannot reach the host's
+  cloud role credentials. Such an endpoint is refused when it is
+  configured: an IP literal at configuration validation, and a name that
+  resolves there when the admin API changes the endpoint, which also
+  covers connections made through an HTTP proxy. The remote buckets and containers of a backing are
   admin actions on `arn:gos3:admin:::backing/<name>`: `admin:ListRemoteBuckets`
   (browse the account's buckets, list containers), `admin:CreateRemoteBucket`,
   `admin:AdoptRemoteBucket` and `admin:ManageContainers`; releasing a native

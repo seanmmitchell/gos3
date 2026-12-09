@@ -4,17 +4,54 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/seanmmitchell/gos3/internal/discovery"
+	"github.com/seanmmitchell/gos3/internal/netguard"
 	"github.com/seanmmitchell/gos3/internal/storage"
 )
 
 // selfProbeTimeout bounds checkNotSelf's identity request.
 const selfProbeTimeout = 5 * time.Second
+
+// identityClient fetches identity documents for checkNotSelf: like the s3
+// backings' client (internal/s3client) it uses environment proxies and
+// never connects to an address netguard refuses, and it never follows
+// redirects.
+var identityClient = func() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = netguard.DialContext(&net.Dialer{Timeout: selfProbeTimeout, KeepAlive: 30 * time.Second})
+	return &http.Client{
+		Transport:     t,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}()
+
+// lookupBackingHost resolves the host of an s3 backing endpoint for
+// checkEndpointAddr (replaced in tests).
+var lookupBackingHost netguard.LookupFunc = netguard.LookupIP
+
+// checkEndpointAddr refuses (400) an S3 endpoint whose host is, or
+// resolves to, a cloud metadata, unspecified, multicast or broadcast
+// address. The backings' client checks every connection it makes as well,
+// but behind an HTTP proxy it only sees the proxy's address. A host that
+// cannot be resolved passes: connecting to it fails later anyway.
+func checkEndpointAddr(ctx context.Context, endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" {
+		return nil // config validation names the problem
+	}
+	ctx, cancel := context.WithTimeout(ctx, selfProbeTimeout)
+	defer cancel()
+	if err := netguard.CheckHost(ctx, u.Hostname(), lookupBackingHost); errors.Is(err, netguard.ErrBlockedAddress) {
+		return badRequest("s3 endpoint %q: %v", u.Redacted(), err)
+	}
+	return nil
+}
 
 // errBackingSelf refuses S3 storage on this server itself.
 var errBackingSelf = badRequest("the S3 endpoint cannot be this gos3 server: its data would be stored back into this server. Use another S3 service.")
@@ -77,8 +114,7 @@ func fetchIdentity(ctx context.Context, base string) (discovery.Info, error) {
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", storage.ResticUserAgent+"-check")
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
+	resp, err := identityClient.Do(req)
 	if err != nil {
 		return discovery.Info{}, err
 	}
