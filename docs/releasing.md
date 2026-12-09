@@ -50,7 +50,10 @@ Notes:
 - **No required approvals.** gos3 has a single maintainer, and GitHub does
   not let authors approve their own pull requests. When a second maintainer
   joins, raise `required_approving_review_count` (and consider
-  `require_last_push_approval`) in both branch rulesets.
+  `require_last_push_approval`) in both branch rulesets. Both already set
+  `require_extra_approval_for_unattributed_changes` (GitHub's default): once
+  approvals are required, a Copilot pull request not attributed to a person
+  needs one more. It has no effect while no approvals are required.
 - **Signed commits on main only.** `main` requires signed commits; `dev`
   and feature branches do not. GitHub signs the commits it creates when
   merging pull requests.
