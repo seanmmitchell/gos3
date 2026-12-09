@@ -401,9 +401,13 @@ where `kind` is `gos3` or `s3`.
 - Several open tabs share connection changes (added, edited and removed
   connections and remembered secrets). The active server and secrets kept
   only for the session stay per tab. A secret kept for the session is used
-  only with the access key, endpoint and fallback relay it was entered for:
-  when another tab or a changed preset moves the connection, the console
-  asks for the secret again, also after a reload.
+  only with the access key and endpoint it was entered for, and with the
+  same fallback relay or none: when another tab or a changed preset gives
+  the connection another access key, endpoint or relay, the console asks
+  for the secret again, also after a reload. A connection that only loses
+  its relay keeps the secret, since its requests then go straight to the
+  endpoint the secret was entered for (the tab that applies such a preset
+  change still asks again).
 - Downloads and share links are presigned URLs (up to 7 days).
 - Keys entered on the sign-in page ("Connect to a server") are checked
   against the endpoint you typed and stored only with that endpoint: on a

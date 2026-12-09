@@ -664,6 +664,38 @@ describe('connections store: session secrets stay with their endpoint across tab
     tabB.syncFromStorage(localStorage.getItem(LOCAL_STORAGE_KEY))
     expect(tabB.byId('nas')).toMatchObject({ proxyConnectionId: 'relay', secretAccessKey: '' })
   })
+
+  /**
+   * Tab B keeps 'SK' for the session with access key 'AK'; tab A (its own,
+   * empty sessionStorage) then changes the access key to 'AK2' without a
+   * secret. Returns tab B with its sessionStorage put back.
+   */
+  function accessKeyChangedByOtherTab() {
+    const tabB = useConnectionsStore(createPinia())
+    tabB.hydrate()
+    tabB.add({ id: 'nas', endpoint: 'http://nas:9000', accessKeyId: 'AK', secretAccessKey: 'SK' })
+    const sessionB = sessionStorage.getItem(SESSION_STORAGE_KEY)!
+    expect(sessionB).toContain('SK')
+    sessionStorage.clear()
+    const tabA = useConnectionsStore(createPinia())
+    tabA.hydrate()
+    tabA.update('nas', { accessKeyId: 'AK2' })
+    sessionStorage.setItem(SESSION_STORAGE_KEY, sessionB)
+    return tabB
+  }
+
+  it('does not copy the secret when another tab changes the access key', () => {
+    const tabB = accessKeyChangedByOtherTab()
+    tabB.syncFromStorage(localStorage.getItem(LOCAL_STORAGE_KEY))
+    expect(tabB.byId('nas')).toMatchObject({ endpoint: 'http://nas:9000', accessKeyId: 'AK2', secretAccessKey: '' })
+  })
+
+  it('does not attach the session secret to a changed access key on reload', () => {
+    accessKeyChangedByOtherTab()
+    const reloaded = useConnectionsStore(createPinia())
+    reloaded.hydrate()
+    expect(reloaded.byId('nas')).toMatchObject({ endpoint: 'http://nas:9000', accessKeyId: 'AK2', secretAccessKey: '' })
+  })
 })
 
 describe('connections store: stale status checks (review fix)', () => {

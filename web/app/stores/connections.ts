@@ -8,7 +8,8 @@
 //   otherwise it is kept in sessionStorage ('gos3.secrets.v1') and is gone
 //   when the browser session ends. A session secret is stored with the
 //   access key, endpoint and fallback relay it was entered for, and is only
-//   used again for those (secretFits).
+//   used again with the same access key and endpoint and the same relay or
+//   none (secretFits).
 // - Presets (runtime config NUXT_PUBLIC_SERVERS and `${baseURL}servers.json`)
 //   are merged in on every start; removing a preset hides it permanently.
 // - The "default server" (opened first: dashboard/server list order, sidebar
