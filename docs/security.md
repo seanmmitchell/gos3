@@ -503,21 +503,26 @@ who can repeatedly write chosen bytes within 32 KiB of a secret in one object
 (DEFLATE's window) and see the stored size can recover the secret a few
 characters at a time. **Object encryption does not hide this**: compression
 happens before AES256 encryption, so the encrypted size follows the
-compressed size. The S3 API never reports stored sizes, and the admin API
-reports them only as totals per bucket (`admin:GetBucket`,
-`admin:ListBuckets`, `admin:GetStats`), but each version's stored size is
-visible to anyone who can see where it is stored:
+compressed size. The S3 API never reports stored sizes. These do:
 
-- in an fs data directory, as the size of its data file;
-- on an [s3 backing](backings.md), to the operator of the remote service
+- the admin API's bucket usage and stats (`storedBytes` and
+  `storedVersionBytes` from `admin:GetBucket`, `admin:ListBuckets` and
+  `admin:GetStats`). They are totals, but a total changes by exactly as
+  much as the size of the object just written, and usage is recomputed
+  every 30 seconds, so a caller who writes a guess and reads the total
+  afterwards sees its stored size;
+- an fs data directory, as the size of each version's data file;
+- an [s3 backing](backings.md), to the operator of the remote service
   and anyone who can list or read the backing's home or container: as the
   size of the remote object holding the data, and in the metadata journal
   and snapshots, which record every version's stored size unencrypted.
 
-If a bucket mixes untrusted input with secrets in single objects, and
-whoever supplies that input could also learn these sizes (for example
-because they can see the remote of an s3 backing), keep compression off
-for it, and do not set `compression.mode` to `enforced`.
+If a bucket mixes untrusted input with secrets in single objects, keep
+compression off for it (and do not set `compression.mode` to `enforced`)
+unless none of the parties supplying the input can learn these sizes: do
+not grant them `admin:GetBucket`, `admin:ListBuckets` or `admin:GetStats`,
+and do not let them read the data directory or the remote of an s3
+backing.
 
 Only one gos3 process can use a data directory at a time: every backend,
 including the memory and s3 backends with a data path, takes an exclusive lock on

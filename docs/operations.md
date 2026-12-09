@@ -525,7 +525,7 @@ uncompressed images and backups of such data; it does nothing for media and
 archives, which the default skip list leaves alone.
 
 The stored size of a compressed object depends on its content, also when the
-object is encrypted, and it is visible outside the admin API: in the data
+object is encrypted. It shows in the admin API's usage totals, in the data
 directory, and on an s3 backing to the remote service (as object sizes and in
 the metadata journal). Keep compression off for buckets that mix untrusted
 input with secrets in single objects; see
