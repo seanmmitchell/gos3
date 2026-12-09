@@ -435,3 +435,99 @@ func TestParseObjectAttributes(t *testing.T) {
 
 // objIsCode reports whether err is an S3 error with target's code.
 func objIsCode(err error, target *s3err.Error) bool { return err != nil && codeOf(err) == target.Code }
+
+// --- Subresource headers on GetObject / HeadObject ---
+
+// TestObjectReadSubresourceHeadersNeedPermission checks that GetObject
+// and HeadObject report the tag count, retention and legal hold only to
+// callers allowed to read them (GHSA-p5ph-gm7q-wgpj, audit G-15): reading
+// the object, through a policy or a public object ACL, is not enough.
+func TestObjectReadSubresourceHeadersNeedPermission(t *testing.T) {
+	e := newTestEnv(t)
+	requireAuthz(t, e)
+	ctx := context.Background()
+	e.createBucket("b")
+	if err := e.backend.SetBucketVersioning(ctx, "b", storage.VersioningEnabled); err != nil {
+		t.Fatal(err)
+	}
+	locked := storage.ObjectMeta{
+		ETag: "0123456789abcdef0123456789abcdef-2", PartSizes: []int64{5, 5},
+		Tags:          map[string]string{"a": "1", "b": "2"},
+		RetentionMode: "GOVERNANCE", RetainUntil: time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second),
+		LegalHold: true,
+	}
+	vid := e.putObject("b", "k", []byte("0123456789"), locked).VersionID
+	public := locked
+	public.ACL = "public-read"
+	e.putObject("b", "pub", []byte("0123456789"), public)
+
+	const (
+		tagCount = "X-Amz-Tagging-Count"
+		lockMode = "X-Amz-Object-Lock-Mode"
+		lockDate = "X-Amz-Object-Lock-Retain-Until-Date"
+		hold     = "X-Amz-Object-Lock-Legal-Hold"
+	)
+	reqs := []struct {
+		name, method, path string
+		hdr                http.Header
+		status             int
+		versioned          bool
+	}{
+		{"head", http.MethodHead, "/b/k", nil, 200, false},
+		{"ranged get", http.MethodGet, "/b/k", objHdr("Range", "bytes=0-0"), 206, false},
+		{"part get", http.MethodGet, "/b/k?partNumber=1", nil, 206, false},
+		{"version head", http.MethodHead, "/b/k?versionId=" + vid, nil, 200, true},
+		{"version get", http.MethodGet, "/b/k?versionId=" + vid, nil, 200, true},
+	}
+	check := func(t *testing.T, r *testResponse, status int, want map[string]bool) {
+		t.Helper()
+		if r.StatusCode != status {
+			t.Fatalf("status %d, want %d: %s", r.StatusCode, status, r.Data)
+		}
+		if got := r.Header.Get("X-Amz-Mp-Parts-Count"); got != "2" {
+			t.Errorf("X-Amz-Mp-Parts-Count = %q, want 2", got)
+		}
+		for _, k := range []string{tagCount, lockMode, lockDate, hold} {
+			if got := r.Header.Get(k); (got != "") != want[k] {
+				t.Errorf("%s = %q, want present=%v", k, got, want[k])
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		name    string
+		actions string
+		want    func(versioned bool) map[string]bool
+	}{
+		{"read only", "", func(bool) map[string]bool { return nil }},
+		{"tagging", `,"s3:GetObjectTagging"`, func(v bool) map[string]bool { return map[string]bool{tagCount: !v} }},
+		{"version tagging", `,"s3:GetObjectVersionTagging"`, func(v bool) map[string]bool { return map[string]bool{tagCount: v} }},
+		{"retention", `,"s3:GetObjectRetention"`, func(bool) map[string]bool { return map[string]bool{lockMode: true, lockDate: true} }},
+		{"legal hold", `,"s3:GetObjectLegalHold"`, func(bool) map[string]bool { return map[string]bool{hold: true} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := strings.ReplaceAll(tc.name, " ", "-")
+			e.putPolicy(name, `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion"`+tc.actions+`],"Resource":"arn:aws:s3:::b/*"}]}`)
+			u := e.createUser(name, name)
+			for _, rq := range reqs {
+				t.Run(rq.name, func(t *testing.T) {
+					check(t, e.signedAs(u, rq.method, rq.path, nil, rq.hdr), rq.status, tc.want(rq.versioned))
+				})
+			}
+		})
+	}
+
+	t.Run("root", func(t *testing.T) {
+		all := map[string]bool{tagCount: true, lockMode: true, lockDate: true, hold: true}
+		for _, rq := range reqs {
+			check(t, e.signed(rq.method, rq.path, nil, rq.hdr), rq.status, all)
+		}
+		if got := e.signed(http.MethodHead, "/b/k", nil, nil).Header.Get(tagCount); got != "2" {
+			t.Errorf("root tag count = %q, want 2", got)
+		}
+	})
+	t.Run("anonymous public object", func(t *testing.T) {
+		check(t, e.anon(http.MethodHead, "/b/pub", nil, nil), 200, nil)
+		check(t, e.anon(http.MethodGet, "/b/pub", nil, objHdr("Range", "bytes=0-0")), 206, nil)
+	})
+}

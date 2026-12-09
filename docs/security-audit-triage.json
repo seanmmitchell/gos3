@@ -3,9 +3,9 @@
   "review_date": "2026-10-17",
   "scope": "The pasted inventory was available; the referenced full scratchpad audit reports were not present in this checkout. Source triage alone is not exploit validation. Proposed fixes are not merged.",
   "counts": {
-    "fixed-in-proposed-pr": 32,
+    "fixed-in-proposed-pr": 33,
     "partly-addressed": 1,
-    "open": 59
+    "open": 58
   },
   "severity_counts": {
     "Medium": 1,
@@ -352,9 +352,12 @@
       "title": "HEAD/GET leak lock state and tag count",
       "audited_location": "internal/s3/headers.go:334",
       "original_status": "open",
-      "status": "open",
-      "validation": "source-triage-only; no independent exploit reproduction claimed",
-      "assessment": "GET/HEAD headers include tag counts and lock metadata. Permission filtering and S3 compatibility need separate verification."
+      "status": "fixed-in-proposed-pr",
+      "branch": "fix/getobject-tag-lock-headers",
+      "validation": "TestObjectReadSubresourceHeadersNeedPermission; TestWriteObjectHeaders",
+      "baseline_reproduced": true,
+      "advisory": "GHSA-p5ph-gm7q-wgpj",
+      "assessment": "GET/HEAD sent x-amz-tagging-count and x-amz-object-lock-* to callers allowed only s3:GetObject (or a public object ACL). Each header now needs s3:GetObjectTagging / s3:GetObjectVersionTagging, s3:GetObjectRetention or s3:GetObjectLegalHold, checked like the read, as on AWS."
     },
     {
       "id": "G-16",

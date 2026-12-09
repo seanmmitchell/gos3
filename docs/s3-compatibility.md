@@ -104,7 +104,7 @@ web UI (see [backings.md](backings.md#choosing-the-backing-of-a-bucket)).
 | Operation | Status | Notes |
 |---|---|---|
 | PutObject | ✅ | `Content-MD5`, `x-amz-checksum-*` (header or trailer), user metadata (≤ 2 KiB), `x-amz-tagging`, canned `x-amz-acl`, storage class (recorded only), object lock headers, `x-amz-website-redirect-location`, standard content headers. Conditional writes: `If-None-Match: *` and `If-Match: <etag>`, checked atomically. Size limit `server.max_object_size` (5 GiB). An ACL needs `s3:PutObjectAcl` and tags need `s3:PutObjectTagging` in addition to `s3:PutObject` (see [Authorization](#authorization)). |
-| GetObject | ✅ | `Range` (single range), `partNumber`, conditional headers (`If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` with a strong ETag or the exact `Last-Modified`; a mismatch serves the whole object with 200), `response-*` overrides (signed requests only), `versionId`, `x-amz-checksum-mode: ENABLED`. `partNumber=1` on a single-part object returns 206 with `Content-Range`; an empty part returns an empty 200. Responses carry `X-Content-Type-Options: nosniff` and, except for PDFs, `Content-Security-Policy: sandbox`; PDFs are always sent with `Content-Disposition: attachment` (see [security.md](security.md#object-responses)). |
+| GetObject | ✅ | `Range` (single range), `partNumber`, conditional headers (`If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` with a strong ETag or the exact `Last-Modified`; a mismatch serves the whole object with 200), `response-*` overrides (signed requests only), `versionId`, `x-amz-checksum-mode: ENABLED`. `partNumber=1` on a single-part object returns 206 with `Content-Range`; an empty part returns an empty 200. Responses carry `X-Content-Type-Options: nosniff` and, except for PDFs, `Content-Security-Policy: sandbox`; PDFs are always sent with `Content-Disposition: attachment` (see [security.md](security.md#object-responses)). `x-amz-tagging-count`, `x-amz-object-lock-mode` / `-retain-until-date` and `x-amz-object-lock-legal-hold` are sent only to callers allowed to read the tags, retention or legal hold (see [Authorization](#authorization)). |
 | HeadObject | ✅ | Same as GetObject without a body. |
 | DeleteObject | ✅ | Versioning semantics (delete markers), `x-amz-bypass-governance-retention`, `If-Match`. The `If-Match` and object lock checks are atomic with the delete. |
 | DeleteObjects | ✅ | Up to 1000 keys (`MalformedXML` beyond, as AWS), `Quiet` mode, per-key `ETag` condition, object lock checks. As on AWS, `Content-MD5` or an `x-amz-checksum-*` header (or trailer) is required (`InvalidRequest` without; the AWS SDKs, CLI, minio-go and the web UI send one). A `Key`, `VersionId` or `ETag` over 1024 bytes fails the whole request (`KeyTooLongError` / `InvalidArgument`). Large results are streamed (no `Content-Length`); `Deleted` and `Error` entries come in request order. The body may be at most about 6.2 MiB and must arrive within 60 s (see [Limits](#limits)). |
@@ -279,6 +279,14 @@ ListObjectsV2, ListParts and GetObjectAttributes.
   `s3:PutObjectTagging` on the destination, evaluated with the copied tags
   as `s3:RequestObjectTag/<key>` keys. Untagged sources, and `REPLACE`
   without tags, need only `s3:GetObject` plus `s3:PutObject`.
+- GetObject and HeadObject (including ranged and `partNumber` reads)
+  report an object's tag count (`x-amz-tagging-count`) only to a caller
+  also allowed `s3:GetObjectTagging` (`s3:GetObjectVersionTagging` when a
+  `versionId` is given), its retention (`x-amz-object-lock-mode` and
+  `x-amz-object-lock-retain-until-date`) only with `s3:GetObjectRetention`,
+  and its legal hold (`x-amz-object-lock-legal-hold`) only with
+  `s3:GetObjectLegalHold`, as on AWS. Reading the object through
+  `s3:GetObject` or an object ACL alone omits these headers.
 - **Principals** in bucket policies: `"*"`, `AWS` (user names, access key
   IDs and the account principal) and `CanonicalUser` (matched like `AWS`).
   `Service` and `Federated` principals are accepted and stored but match no gos3
