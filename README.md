@@ -426,8 +426,10 @@ More in [docs/security.md](docs/security.md).
 
 Clone the public repository with `git clone https://github.com/seanmmitchell/gos3.git`.
 Report bugs and feature requests in the [issue tracker](https://github.com/seanmmitchell/gos3/issues),
-and submit pull requests against `dev`. Report vulnerabilities privately as
-described in [docs/security.md](docs/security.md#reporting-vulnerabilities).
+and submit pull requests against `dev` following [CONTRIBUTING.md](CONTRIBUTING.md), which
+covers review before pushing and screenshots; [LLM.md](LLM.md) is the guide for coding agents.
+Report vulnerabilities privately as described in
+[docs/security.md](docs/security.md#reporting-vulnerabilities).
 
 Requirements: Go 1.26.11 or newer, Node.js 22 with corepack (pnpm), and
 optionally Docker and Python 3 (for the compatibility suite). `go.mod`

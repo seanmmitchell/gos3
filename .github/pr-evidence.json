@@ -1,0 +1,19 @@
+{
+  "uiPaths": [
+    "web/app/**",
+    "web/public/**",
+    "web/nuxt.config.ts"
+  ],
+  "allowMedia": [
+    "docs/screenshots/browser-dark.png",
+    "docs/screenshots/browser.png",
+    "docs/screenshots/bucket-settings.png",
+    "docs/screenshots/dashboard-dark.png",
+    "docs/screenshots/dashboard.png",
+    "docs/screenshots/discovery.png",
+    "docs/screenshots/object-details.png",
+    "docs/screenshots/overview.png",
+    "docs/screenshots/updates/settings.png",
+    "docs/screenshots/users.png"
+  ]
+}
