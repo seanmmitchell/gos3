@@ -3,9 +3,9 @@
   "review_date": "2026-10-17",
   "scope": "The pasted inventory was available; the referenced full scratchpad audit reports were not present in this checkout. Source triage alone is not exploit validation. Proposed fixes are not merged.",
   "counts": {
-    "fixed-in-proposed-pr": 32,
+    "fixed-in-proposed-pr": 33,
     "partly-addressed": 1,
-    "open": 59
+    "open": 58
   },
   "severity_counts": {
     "Medium": 1,
@@ -468,9 +468,12 @@
       "title": "/servers.json/ bypasses the Host check",
       "audited_location": "web/server/middleware/00-allowed-hosts.ts:22",
       "original_status": "open",
-      "status": "open",
-      "validation": "source-triage-only; no independent exploit reproduction claimed",
-      "assessment": "Preset-file regex does not cover a trailing slash. Need prove the router serves the same file through that alternate path."
+      "status": "fixed-in-proposed-pr",
+      "branch": "fix/standalone-servers-json-host-check",
+      "validation": "discovery-security.test.ts: refuses every path the router sends to servers.json (GHSA-xpfj-rj87-56gw); repeats the Host check in the servers.json route",
+      "baseline_reproduced": true,
+      "advisory": "https://github.com/seanmmitchell/gos3/security/advisories/GHSA-xpfj-rj87-56gw",
+      "note": "h3/radix3 strip the query and one trailing slash, so /servers.json/ reached the route while the middleware regex missed it. The middleware now normalizes the path the same way, and the route repeats the Host check."
     },
     {
       "id": "G-27",
