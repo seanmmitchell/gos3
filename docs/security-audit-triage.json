@@ -4,8 +4,8 @@
   "scope": "The pasted inventory was available; the referenced full scratchpad audit reports were not present in this checkout. Source triage alone is not exploit validation. Proposed fixes are not merged.",
   "counts": {
     "fixed-in-proposed-pr": 32,
-    "partly-addressed": 1,
-    "open": 59
+    "partly-addressed": 2,
+    "open": 58
   },
   "severity_counts": {
     "Medium": 1,
@@ -226,9 +226,10 @@
       "title": "First-come global mDNS and verify caps let one host hide real servers",
       "audited_location": "web/server/utils/discovery/local.ts:136; internal/discovery/mdns_browse.go:114",
       "original_status": "new",
-      "status": "open",
+      "status": "partly-addressed",
       "validation": "source-triage-only; no independent exploit reproduction claimed",
-      "assessment": "mDNS records share a first-come global cap. Per-sender fairness and verified-server starvation need workload tests."
+      "assessment": "mDNS records share a first-come global cap. Per-sender fairness and verified-server starvation need workload tests. Server side: service instances were already capped per sender; GHSA-qc9r-8qxc-4rg3 adds a per-sender cap on host names with addresses (16 of the 256), so one on-link sender can no longer fill the host table and hide other servers. The UI collector side (GHSA-93x6-g7mv-89w2) remains open.",
+      "regression": "TestMDNSBrowserHostNamesPerSender"
     },
     {
       "id": "J-18",
