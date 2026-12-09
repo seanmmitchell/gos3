@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MARKDOWN_MAX_QUOTE_DEPTH, PREVIEW_TEXT_MAX_BYTES, prettyJson, previewKind, renderMarkdown } from '~/composables/useBrowserPreview'
+import { MARKDOWN_MAX_QUOTE_DEPTH, MARKDOWN_MAX_TABLE_CELLS, MARKDOWN_MAX_TABLE_COLS, PREVIEW_TEXT_MAX_BYTES, prettyJson, previewKind, renderMarkdown } from '~/composables/useBrowserPreview'
 
 describe('previewKind', () => {
   it('uses the content type, then the extension', () => {
@@ -87,6 +87,54 @@ describe('renderMarkdown tables', () => {
     const start = performance.now()
     renderMarkdown(`a | b\n|${' '.repeat(100_000)}x`)
     expect(performance.now() - start).toBeLessThan(500)
+  })
+})
+
+describe('renderMarkdown table budget (GHSA-5hrh-9wr8-w237)', () => {
+  // A header of cols empty cells, its delimiter row, then rows lines of just
+  // '|': every body row is padded out to the header's width.
+  const padded = (cols: number, rows: number) => `${'|'.repeat(cols + 1)}\n${'|-'.repeat(cols)}|\n${'|\n'.repeat(rows)}`
+  const count = (html: string, tag: string) => html.match(new RegExp(`<${tag}[ >]`, 'g'))?.length ?? 0
+
+  it('renders a 16 KB wide table file quickly and as text', () => {
+    // 2048 x 4096 produced 8,388,608 cells and 75 MB of HTML in about 20 s.
+    const src = padded(2048, 4096)
+    expect(src.length).toBeLessThan(17_000)
+    const t0 = performance.now()
+    const html = renderMarkdown(src)
+    expect(performance.now() - t0).toBeLessThan(1000)
+    expect(html).not.toContain('<table')
+    expect(html.length).toBeLessThan(2_000_000)
+  })
+
+  it('caps padded body cells and says the table was truncated', () => {
+    const cols = MARKDOWN_MAX_TABLE_COLS
+    const rows = 4096
+    const html = renderMarkdown(padded(cols, rows))
+    const shown = Math.floor(MARKDOWN_MAX_TABLE_CELLS / cols)
+    expect(count(html, 'th')).toBe(cols)
+    expect(count(html, 'td')).toBe(shown * cols)
+    expect(count(html, 'td')).toBeLessThanOrEqual(MARKDOWN_MAX_TABLE_CELLS)
+    expect(html.length).toBeLessThan(2_000_000)
+    expect(html).toContain(`<p><em>Table truncated: ${rows - shown} more rows not shown.</em></p>`)
+  })
+
+  it('shares one budget across tables and block quotes', () => {
+    const cols = MARKDOWN_MAX_TABLE_COLS
+    const table = padded(cols, 1024)
+    const src = Array.from({ length: 16 }, (_, k) => (k % 2 ? table.replace(/^/gm, '> ') : table)).join('\n')
+    const html = renderMarkdown(src)
+    expect(count(html, 'td')).toBeLessThanOrEqual(MARKDOWN_MAX_TABLE_CELLS)
+    expect(html.length).toBeLessThan(2_000_000)
+    expect(html).toContain('Table truncated: 1024 more rows not shown.')
+  })
+
+  it('still renders a table at the column limit, and ordinary tables in full', () => {
+    expect(renderMarkdown(padded(MARKDOWN_MAX_TABLE_COLS, 1))).toContain('<table')
+    expect(renderMarkdown(padded(MARKDOWN_MAX_TABLE_COLS + 1, 1))).not.toContain('<table')
+    const html = renderMarkdown(`a | b\n--|--\n${'1 | 2\n'.repeat(1000)}`)
+    expect(count(html, 'td')).toBe(2000)
+    expect(html).not.toContain('truncated')
   })
 })
 
