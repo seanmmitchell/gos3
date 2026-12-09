@@ -131,9 +131,11 @@ func LookupIP(ctx context.Context, host string) ([]netip.Addr, error) {
 
 // CheckHost refuses host (a URL's Hostname: an IP literal or a DNS name)
 // when it is a blocked IP literal or, with a lookup function, when any
-// address it resolves to is blocked. It covers connections the dial hook
-// cannot see, such as those made through an HTTP proxy. Lookup failures
-// are returned as they are (not wrapping ErrBlockedAddress).
+// address it resolves to is blocked. It is a one-time check of a name,
+// for connections the dial hook cannot see, such as those made through an
+// HTTP proxy; it cannot cover later DNS answers or other names the proxy
+// is asked for. Lookup failures are returned as they are (not wrapping
+// ErrBlockedAddress).
 func CheckHost(ctx context.Context, host string, lookup LookupFunc) error {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return CheckIP(ip)

@@ -38,8 +38,12 @@ var lookupBackingHost netguard.LookupFunc = netguard.LookupIP
 // checkEndpointAddr refuses (400) an S3 endpoint whose host is, or
 // resolves to, a cloud metadata, unspecified, multicast or broadcast
 // address. The backings' client checks every connection it makes as well,
-// but behind an HTTP proxy it only sees the proxy's address. A host that
-// cannot be resolved passes: connecting to it fails later anyway.
+// but behind an HTTP proxy it only sees the proxy's address, and this
+// check covers only the endpoint host at the time of the change (not the
+// <bucket>.<host> names of virtual-hosted-style requests, nor later DNS
+// answers); docs/security.md tells operators to make such a proxy refuse
+// metadata addresses. A host that cannot be resolved passes: connecting
+// to it fails later anyway.
 func checkEndpointAddr(ctx context.Context, endpoint string) error {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Hostname() == "" {

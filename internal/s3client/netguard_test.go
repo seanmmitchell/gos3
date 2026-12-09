@@ -3,6 +3,7 @@ package s3client_test
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,10 +15,54 @@ import (
 	"github.com/seanmmitchell/gos3/internal/s3client"
 )
 
+// A refused dial is not retried: one dial attempt per request even with
+// the default four attempts, while an ordinary transport error is retried.
+func TestBlockedDialNotRetried(t *testing.T) {
+	var dials atomic.Int32
+	guarded := netguard.DialContext(&net.Dialer{Timeout: 2 * time.Second})
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		dials.Add(1)
+		return guarded(ctx, network, address)
+	}
+	defer tr.CloseIdleConnections()
+	newClient := func(endpoint string) *s3client.Client {
+		t.Helper()
+		c, err := s3client.New(s3client.Config{Endpoint: endpoint, AccessKey: "AK", SecretKey: "SK", PathStyle: true, HTTPClient: &http.Client{Transport: tr}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := newClient("http://169.254.169.254").HeadBucket(ctx, "latest"); !errors.Is(err, netguard.ErrBlockedAddress) {
+		t.Fatalf("err = %v, want ErrBlockedAddress", err)
+	}
+	if n := dials.Load(); n != 1 {
+		t.Fatalf("blocked endpoint: %d dial attempts, want 1 (no retries)", n)
+	}
+	// Control: a refused connection to a closed loopback port is retried.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := ln.Addr().String()
+	_ = ln.Close()
+	dials.Store(0)
+	if err := newClient("http://"+closed).HeadBucket(ctx, "latest"); err == nil || errors.Is(err, netguard.ErrBlockedAddress) {
+		t.Fatalf("closed port: err = %v, want a connection error", err)
+	}
+	if n := dials.Load(); n < 2 {
+		t.Fatalf("closed port: %d dial attempts, want retries", n)
+	}
+}
+
 // The default HTTP client never connects to a cloud metadata service or
-// an unspecified address (GHSA-ppmr-fp9g-q6q6): such an endpoint fails at
-// once with netguard.ErrBlockedAddress and is not retried, while a
-// loopback endpoint still works.
+// an unspecified address (GHSA-ppmr-fp9g-q6q6): such an endpoint fails
+// with netguard.ErrBlockedAddress (TestBlockedDialNotRetried checks that
+// it is not retried), while a loopback endpoint still works.
 func TestDefaultClientRefusesBlockedAddresses(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

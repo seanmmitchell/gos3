@@ -486,11 +486,17 @@ nothing else, and protect them like the data directory.
   itself is refused. The s3 backings' client and the self check never
   connect to the addresses discovery refuses (cloud metadata services,
   unspecified, multicast and broadcast addresses, checked on every
-  connection after DNS resolution), so an endpoint cannot reach the host's
+  connection after DNS resolution), so without a proxy an endpoint cannot reach the host's
   cloud role credentials. Such an endpoint is refused when it is
   configured: an IP literal at configuration validation, and a name that
-  resolves there when the admin API changes the endpoint, which also
-  covers connections made through an HTTP proxy. The remote buckets and containers of a backing are
+  resolves there when the admin API changes the endpoint. Behind an HTTP
+  proxy (`HTTP_PROXY`, `HTTPS_PROXY`) the per-connection check sees only
+  the proxy's address, so the only check of the backing's own addresses
+  is that one: of the endpoint host, once, when the admin API changes it.
+  It does not cover the `<bucket>.<host>` names of virtual-hosted-style
+  requests or a name whose DNS answer changes later. If gos3 reaches S3
+  services through a proxy, make the proxy refuse cloud metadata
+  addresses. The remote buckets and containers of a backing are
   admin actions on `arn:gos3:admin:::backing/<name>`: `admin:ListRemoteBuckets`
   (browse the account's buckets, list containers), `admin:CreateRemoteBucket`,
   `admin:AdoptRemoteBucket` and `admin:ManageContainers`; releasing a native
