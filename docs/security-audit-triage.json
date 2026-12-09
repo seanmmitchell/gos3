@@ -3,9 +3,9 @@
   "review_date": "2026-10-17",
   "scope": "The pasted inventory was available; the referenced full scratchpad audit reports were not present in this checkout. Source triage alone is not exploit validation. Proposed fixes are not merged.",
   "counts": {
-    "fixed-in-proposed-pr": 32,
+    "fixed-in-proposed-pr": 33,
     "partly-addressed": 1,
-    "open": 59
+    "open": 58
   },
   "severity_counts": {
     "Medium": 1,
@@ -925,9 +925,11 @@
       "title": "/_gos3/info lists every interface address",
       "audited_location": "internal/server/info.go:18; discovery/self.go:66",
       "original_status": "open",
-      "status": "open",
-      "validation": "source-triage-only; no independent exploit reproduction claimed",
-      "assessment": "Info publishes advertised interface URLs. Disclosure depends on publicInfo and endpoint selection; assess configuration before changing discovery behavior."
+      "status": "fixed-in-proposed-pr",
+      "branch": "fix/info-endpoints-wildcard-ips",
+      "validation": "TestInfoHidesInterfacesFromAnonymous; TestSelfAdvertisedURLs",
+      "baseline_reproduced": true,
+      "assessment": "GHSA-h7jj-cfrw-rrr7. With server.public_url set, an unsigned GET /_gos3/info lists only the public URL in endpoints.all; signed callers, discovery announcements and backing self-detection keep the interface addresses. Without a public URL the interface addresses are still listed: set server.public_info: false to hide them."
     },
     {
       "id": "G-46",

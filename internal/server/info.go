@@ -56,6 +56,22 @@ func (s *Server) Info() discovery.Info {
 	}
 }
 
+// anonymousInfo returns info as GET /_gos3/info shows it to a caller
+// without a valid signature. With a public URL set, Endpoints.All holds only
+// that URL: on a wildcard listener it would otherwise list every interface
+// address of the host (LAN, container bridges, VPNs) to anyone who can reach
+// the port. Without a public URL the interface addresses are how the server
+// is reached and stay listed. Discovery announcements, the admin API and the
+// self-detection of backings keep using the full Info.
+func anonymousInfo(info discovery.Info, publicURL string) discovery.Info {
+	pub, err := discovery.NormalizeBaseURL(publicURL)
+	if err != nil {
+		return info
+	}
+	info.Endpoints.All = []string{pub}
+	return info
+}
+
 // advertisedURLs returns discovery.SelfAdvertisedURLs for the bound (or
 // configured) listen address and publicURL, cached for urlCacheTTL.
 func (s *Server) advertisedURLs(publicURL string) []string {

@@ -901,7 +901,7 @@ Dismissal and skipped releases are browser-local choices, not API mutations.
 
 | Method | Path | Auth | Response |
 |---|---|---|---|
-| GET | `/_gos3/info` | none if `publicInfo`, else any | `discovery.Info`, `Access-Control-Allow-Origin: *` (also on 401; `OPTIONS` answered with 204) |
+| GET | `/_gos3/info` | none if `publicInfo`, else any | `discovery.Info`, `Access-Control-Allow-Origin: *` (also on 401; `OPTIONS` answered with 204). With `publicUrl` set, `endpoints.all` of an unsigned request holds only the public URL |
 | GET | `/_gos3/health` | none | `{"status":"ok"}` |
 | GET | `/_gos3/ready` | none | `{"status":"ok"}` or 503 `{"status":"unavailable","error":"…"}` (also while shutting down) |
 | GET | `/_gos3/metrics` | none if `metricsPublic`, else admin:GetStats | Prometheus text; 401/403 JSON errors; 404 when `metrics.enabled` is false |

@@ -188,6 +188,14 @@ func TestSelfAdvertisedURLs(t *testing.T) {
 	if got := SelfAdvertisedURLs(":99999", "", false); len(got) != 0 {
 		t.Errorf("bad port: got %q", got)
 	}
+	// Wildcard with a public URL: the public URL, then the interface
+	// addresses (or 127.0.0.1). Discovery announcements, peer vouching and
+	// backing self-detection rely on the full list; only the anonymous
+	// GET /_gos3/info trims it.
+	got = SelfAdvertisedURLs(":9000", "https://s3.example.com", false)
+	if len(got) < 2 || got[0] != "https://s3.example.com" || !slices.Equal(got[1:], SelfAdvertisedURLs(":9000", "", false)) {
+		t.Errorf("wildcard with public URL: got %q", got)
+	}
 	// Wildcard: every non-loopback interface address (or 127.0.0.1).
 	for _, listen := range []string{":9000", "0.0.0.0:9000", "[::]:9000"} {
 		got = SelfAdvertisedURLs(listen, "", false)

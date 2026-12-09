@@ -21,6 +21,12 @@ union of base URLs).
 Unauthenticated (unless `publicInfo` is disabled), `Access-Control-Allow-Origin: *`,
 `Cache-Control: no-store`. Contains no secrets.
 
+`endpoints.all` lists the public URL (when set) first, then the listen address,
+or every non-loopback interface address for a wildcard listener. When
+`server.public_url` is set, a request without a valid signature gets only the
+public URL in `endpoints.all`, so the host's interface addresses are not
+disclosed; signed requests and the announcements below keep the full list.
+
 ```json
 {
   "service": "gos3",
@@ -294,7 +300,8 @@ verified record of an ID is kept while the peer still answers:
   its only address.
 - Without a re-probe, a new address is accepted when the verified record
   itself advertises it (`endpoints.s3` or `endpoints.all`, e.g. the other
-  interfaces of a multi-homed server), when it is a configured seed, or
+  interfaces of a multi-homed server without a public URL), when it is a
+  configured seed, or
   when it comes from a DNS SRV lookup of a configured domain.
 - The table holds at most 1024 peers with at most 16 addresses each, so it
   (and `GET /_gos3/admin/v1/discovery`) stays a few MiB at most. Within it:
