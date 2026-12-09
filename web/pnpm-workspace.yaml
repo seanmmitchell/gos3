@@ -105,8 +105,10 @@ overrides:
   node-forge: 1.4.4
   # GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249, GHSA-qxr8-q827-836c,
   # GHSA-c6wh-w8c3-cv3g, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and
-  # GHSA-3924-r96c-gp9w: fixed glob and matcher (test-only, via js-beautify).
-  # Oldest fixed releases.
+  # GHSA-3924-r96c-gp9w: fixed glob and matcher. Used by js-beautify (tests)
+  # and by Nitro's build tooling (@vercel/nft -> glob, archiver ->
+  # readdir-glob), so they run during `nuxt build`/`nuxt generate`. Neither is
+  # in the shipped UI (static files or .output/server). Oldest fixed releases.
   glob: 14.0.6
   minimatch: 11.0.10
   # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f:
