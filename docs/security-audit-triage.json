@@ -3,9 +3,9 @@
   "review_date": "2026-10-17",
   "scope": "The pasted inventory was available; the referenced full scratchpad audit reports were not present in this checkout. Source triage alone is not exploit validation. Proposed fixes are not merged.",
   "counts": {
-    "fixed-in-proposed-pr": 32,
+    "fixed-in-proposed-pr": 33,
     "partly-addressed": 1,
-    "open": 59
+    "open": 58
   },
   "severity_counts": {
     "Medium": 1,
@@ -362,9 +362,12 @@
       "title": "POST policy x-amz-date not clock-checked",
       "audited_location": "internal/auth/postpolicy.go:83",
       "original_status": "open",
-      "status": "open",
-      "validation": "source-triage-only; no independent exploit reproduction claimed",
-      "assessment": "POST authentication checks date syntax, scope date, signature and policy expiration, without normal header-auth clock skew checking. Whether this is a vulnerability needs POST-policy compatibility validation."
+      "status": "fixed-in-proposed-pr",
+      "branch": "fix/post-policy-signature-age",
+      "advisory": "https://github.com/seanmmitchell/gos3/security/advisories/GHSA-r3jq-3887-2725",
+      "baseline_reproduced": true,
+      "validation": "TestSignatureAgeCondition (POST section); TestPostPolicySigningTime",
+      "assessment": "Reproduced at 75d46e0: the signature covers only the policy, so under a starts-with condition on $x-amz-date the holder of a 20-minute-old form rewrote the date to now and passed a bucket policy that denies s3:signatureAge > 600000 (204 instead of 403), and an eq form dated 30 minutes ahead was accepted. Fix: a form dated more than the 15-minute clock skew in the future is refused (Request is not valid yet), and s3:signatureAge uses the form's x-amz-date only when an eq condition binds it, otherwise the start of the credential's UTC day."
     },
     {
       "id": "G-17",

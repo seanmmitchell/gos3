@@ -93,6 +93,14 @@ func (v *Verifier) verifyPostPolicy(form PostPolicyForm) (Identity, *PostPolicyC
 	if err := checkCredentialDate(cred, t, kindPost); err != nil {
 		return Identity{}, nil, err
 	}
+	// As for presigned URLs, a form is not valid before its signing time
+	// (less the clock skew), so a future date cannot keep s3:signatureAge
+	// at 0 past a bucket policy's freshness limit.
+	if now := v.opts.Now().UTC(); t.Sub(now) > v.opts.MaxClockSkew {
+		return Identity{}, nil, s3err.ErrAccessDenied.WithMessage("Request is not valid yet").
+			With("X-Amz-Date", form["x-amz-date"]).
+			With("ServerTime", now.Format(time.RFC3339))
+	}
 	if _, ok := form["x-amz-security-token"]; ok {
 		return Identity{}, nil, s3err.ErrInvalidToken
 	}
@@ -351,6 +359,35 @@ func checkPostPolicy(p *PostPolicyConditions, form PostPolicyForm, fileSize int6
 		return s3err.ErrAccessDenied.WithMessage("%s", "Invalid according to Policy: Extra input fields: "+truncate(strings.Join(extra, ", "), 256))
 	}
 	return nil
+}
+
+// PostPolicySignedAt returns the signing time of a POST form for
+// s3:signatureAge. The signature covers only the policy, so the form's
+// x-amz-date is trusted only when an eq condition binds it. Otherwise (a
+// starts-with condition) anyone holding the form can rewrite the time of
+// day, and the start of the credential's UTC day, the earliest time the
+// signature allows, is returned instead. Call it only after
+// VerifyPostPolicy and CheckPostPolicy accepted form; it returns the zero
+// time when p is nil or the date does not parse.
+func PostPolicySignedAt(p *PostPolicyConditions, form PostPolicyForm) time.Time {
+	if p == nil {
+		return time.Time{}
+	}
+	form = lowerForm(form)
+	t, err := time.Parse(iso8601Format, form["x-amz-date"])
+	if err != nil {
+		return time.Time{}
+	}
+	conds, err := parsePolicyConditions(p.Conditions)
+	if err != nil {
+		return time.Time{}
+	}
+	for _, c := range conds {
+		if c.op == condEq && c.field == "x-amz-date" && c.value == form["x-amz-date"] {
+			return t
+		}
+	}
+	return t.Truncate(24 * time.Hour)
 }
 
 // SignPostPolicy builds and signs a browser POST policy (client helper for

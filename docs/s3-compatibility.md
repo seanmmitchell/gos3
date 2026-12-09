@@ -17,7 +17,7 @@ supported, operation by operation, and where gos3 differs from AWS.
 | Signature Version 4, `Authorization` header | ✅ | Payload as hex SHA-256 or `UNSIGNED-PAYLOAD`. Allowed clock skew is 15 minutes. Signature comparison is constant-time. `SignedHeaders` listing a header twice is rejected (`AuthorizationHeaderMalformed`, or `AuthorizationQueryParametersError` for presigned URLs). `SignatureDoesNotMatch` echoes at most 16 KiB of `StringToSign` and `CanonicalRequest`. In the echoed `CanonicalRequest`, the values of signed headers other than `host`, `content-*`, `x-amz-*`, `range`, `date` and `expect` are replaced by `<redacted>`, so a signed `Cookie`, `Authorization` or proxy-added header is never sent back; the signature itself is computed over the real values. A signed `Expect: 100-continue` header also verifies over HTTP/2 (Go's HTTP/2 server removes that header before gos3 sees it). |
 | SigV4 streaming (`aws-chunked`) | ✅ | `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`, `…-PAYLOAD-TRAILER` and `STREAMING-UNSIGNED-PAYLOAD-TRAILER` (the default of current AWS SDKs). Trailing checksums are verified. AWS's 8 KiB minimum chunk size is not enforced. |
 | Presigned URLs (SigV4 query) | ✅ | `X-Amz-Expires` up to 7 days. Other `x-amz-*` query parameters are covered by the signature and treated as the corresponding request headers, as the AWS SDK for JavaScript v3 presigner produces them (for example `x-amz-copy-source`, `x-amz-meta-*`, `x-amz-tagging`, `x-amz-acl`, `x-amz-storage-class` and `x-amz-object-lock-*`); a header actually sent takes precedence. Unlike AWS, the checksum value parameters (`x-amz-checksum-crc32`, `-crc32c`, `-crc64nvme`, `-sha1`, `-sha256`) and `x-amz-sdk-checksum-algorithm` are ignored, because presigners compute them over an empty body when the URL is created; `x-amz-checksum-algorithm`, `x-amz-checksum-type` and `x-amz-checksum-mode` are honoured like the other parameters. Parameter values containing control characters get `400 InvalidArgument`. |
-| Browser POST uploads (POST policy) | ✅ | V4 form fields, every policy condition including `content-length-range`, `${filename}`, `success_action_redirect` / `success_action_status`. An anonymous form without a POST policy is only redirected to the server's own origin (other targets get the `success_action_status` response). Form fields must be valid HTTP header names and values (`InvalidArgument`). |
+| Browser POST uploads (POST policy) | ✅ | V4 form fields, every policy condition including `content-length-range`, `${filename}`, `success_action_redirect` / `success_action_status`. An anonymous form without a POST policy is only redirected to the server's own origin (other targets get the `success_action_status` response). Form fields must be valid HTTP header names and values (`InvalidArgument`). Unlike AWS, a form whose `x-amz-date` is more than 15 minutes in the future is refused (`403 AccessDenied`, "Request is not valid yet"), as a presigned URL would be. |
 | Anonymous access | ✅ | Allowed only by a bucket policy with `"Principal": "*"` or by a public canned ACL. |
 | Region in the credential scope | ✅ | Any region is accepted unless `auth.strict_region` is set. Use `us-east-1` (or `server.region`). |
 | Signature Version 2 | ❌ | Rejected with `AccessDenied` and a message saying so. AWS CLI **v1** presigns with SigV2 unless configured otherwise; see the [README](../README.md#aws-cli). |
@@ -190,8 +190,10 @@ ListObjectsV2, ListParts and GetObjectAttributes.
   - `s3:signatureversion`: `AWS4-HMAC-SHA256` for every signed request.
   - `s3:signatureAge`: milliseconds since the request was signed
     (`X-Amz-Date`, or `Date` when a header-signed request has no
-    `X-Amz-Date`; for PostObject the form's `x-amz-date`), so AWS's "deny
-    presigned URLs older than N ms" policy works.
+    `X-Amz-Date`; for PostObject the form's `x-amz-date` when the policy
+    binds it with an `eq` condition, otherwise the start of that date's UTC
+    day, because the holder of a form could rewrite a `starts-with` date),
+    so AWS's "deny presigned URLs older than N ms" policy works.
   - `s3:x-amz-content-sha256`: the signed payload mode (a hex digest,
     `UNSIGNED-PAYLOAD` or a `STREAMING-…` value); absent for presigned URLs
     with an unsigned payload and for anonymous requests.
