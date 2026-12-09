@@ -36,7 +36,9 @@ Required checks on both branches: `Go (fmt, vet, test, e2e)`,
 `Web UI (typecheck, test, build)`, `Playwright (mocked, real server, standalone)`,
 `Compatibility (boto3, AWS CLI)`, `Docker images` (all from `ci.yml`),
 `No DO NOT MERGE label` (from `do-not-merge.yml`),
-`Socket Security: Pull Request Alerts` and `GitGuardian Security Checks`.
+`Socket Security: Pull Request Alerts`, `GitGuardian Security Checks` and
+`Agent docs` (from `agent-checks.yml`). `dev` also requires `PR evidence` from
+the same workflow; it is skipped on the `dev` to `main` release pull request.
 `No DO NOT MERGE label` fails while the pull request has the `DO NOT MERGE`
 label and passes again when the label is removed, so the label blocks a
 merge into either branch. A required check is matched by name: after

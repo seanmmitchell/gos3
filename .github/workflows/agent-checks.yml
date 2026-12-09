@@ -1,0 +1,62 @@
+name: Agent checks
+
+# "Agent docs" keeps AGENTS.md, LLM.md, CONTRIBUTING.md and the review-loop files routed
+# and linked. "PR evidence" enforces CONTRIBUTING.md's screenshot rule: media is attached
+# to the PR, never committed, and UI changes carry 1 to 5 previews.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: agent-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Agent docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: node .agents/scripts/check-agent-docs.mjs
+      - run: node --test ".github/scripts/*.test.mjs"
+
+  evidence:
+    name: PR evidence
+    # Dependabot writes no description, and a dev -> main release PR from this repository
+    # only collects PRs that already passed this check.
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        github.head_ref == 'dev' && github.base_ref == 'main')
+    runs-on: ubuntu-latest
+    steps:
+      # Run the base branch's copy of the script and its config, so a PR's edits to them
+      # apply only after it merges. The PR's own config may add exact allowMedia paths for
+      # files it adds (see the script). Edits to this workflow itself still apply: review
+      # them. Until the script exists on the base branch, the PR's own copy runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Use the PR's copy if the base branch has none yet
+        if: hashFiles('.github/scripts/pr-evidence.mjs') == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Check screenshots and recordings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/pr-evidence.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"
