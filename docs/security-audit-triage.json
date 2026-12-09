@@ -3,9 +3,9 @@
   "review_date": "2026-10-17",
   "scope": "The pasted inventory was available; the referenced full scratchpad audit reports were not present in this checkout. Source triage alone is not exploit validation. Proposed fixes are not merged.",
   "counts": {
-    "fixed-in-proposed-pr": 32,
+    "fixed-in-proposed-pr": 33,
     "partly-addressed": 1,
-    "open": 59
+    "open": 58
   },
   "severity_counts": {
     "Medium": 1,
