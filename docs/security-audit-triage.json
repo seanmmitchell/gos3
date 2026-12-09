@@ -184,9 +184,10 @@
       "title": "A vouched address takes over a verified discovery peer and pushes out its real address",
       "audited_location": "internal/discovery/peers.go:397",
       "original_status": "new",
-      "status": "open",
-      "validation": "source-triage-only; no independent exploit reproduction claimed",
-      "assessment": "observeVerified accepts a new address for a verified ID when vouchedLocked succeeds. Address eviction/takeover needs a full discovery test."
+      "status": "fixed-in-proposed-pr",
+      "branch": "fix/discovery-srv-conflict-check",
+      "validation": "TestPeerDNSClaimsCannotEvict; TestPeerTableIdentityRules (GHSA-r7mm-9hf8-cvm3)",
+      "assessment": "observeVerified accepted a new address for a verified ID when vouchedLocked succeeded, and vouchedLocked trusted every DNS SRV target. 16 forged SRV targets replaced the record and evicted the genuine address. DNS SRV targets now go through the conflict re-probe like admin probes and scans; only advertised endpoints and exact seed URLs are vouched."
     },
     {
       "id": "J-14",

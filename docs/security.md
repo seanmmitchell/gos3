@@ -958,7 +958,11 @@ then cannot verify it.
   credentials. A malicious host on the network can still make itself appear in
   peer lists, but it cannot take over a verified peer's entry (name,
   endpoints, addresses) while that peer still answers at its known
-  addresses; such a claim is shown in the peer's `error` and logged. See
+  addresses; such a claim is shown in the peer's `error` and logged. This
+  also holds for DNS SRV targets, so spoofed or poisoned SRV answers for a
+  `discovery.dnsSrv` domain cannot push a verified peer's real address out.
+  Only addresses the peer itself advertises and configured seed URLs are
+  accepted without re-probing the known addresses. See
   [discovery.md](discovery.md#peer-identity).
 - The peer table is bounded in memory: at most 1024 peers with a stored
   identity document of at most 4 KiB each, so `GET
