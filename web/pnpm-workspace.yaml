@@ -43,6 +43,8 @@ minimumReleaseAgeExclude:
   # December 2026 advisories (see overrides); cooldown ends 2026-12-12.
   - cross-spawn@7.1.1
   - tar@8.0.2
+  # GHSA-3924-r96c-gp9w (minimatch); cooldown ends 2026-12-14.
+  - minimatch@11.0.10
 
 # Refuse a version published with weaker trust evidence (e.g. without the
 # provenance or trusted publisher of earlier releases): a typical sign of a
@@ -96,16 +98,17 @@ overrides:
   happy-dom: 21.0.4
   # GHSA-m5mm-p8h7-m29v: unescaped closing script in function bodies.
   serialize-javascript: 7.1.3
-  # 1.4.3 fixes HTTP ReDoS, TLS client crashes and Ed25519 verification;
-  # it also includes the earlier nested DigestAlgorithm signature forgery fix.
-  # (GHSA-w73w-hhm4-q25p, low, is fixed in 1.4.4: raise it once that release
-  # is past the cooldown and Socket's release-age check.)
-  node-forge: 1.4.3
+  # GHSA-w73w-hhm4-q25p: multi-prime RSA keys read as two-prime keys, whose
+  # signatures leak a factor of the modulus. 1.4.4 is the oldest fixed release
+  # and keeps the earlier HTTP ReDoS, TLS client crash, Ed25519 verification
+  # and nested DigestAlgorithm signature forgery fixes.
+  node-forge: 1.4.4
   # GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249, GHSA-qxr8-q827-836c,
-  # GHSA-c6wh-w8c3-cv3g, GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4: fixed
-  # glob and matcher (test-only, via js-beautify). Oldest fixed releases.
+  # GHSA-c6wh-w8c3-cv3g, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and
+  # GHSA-3924-r96c-gp9w: fixed glob and matcher (test-only, via js-beautify).
+  # Oldest fixed releases.
   glob: 14.0.6
-  minimatch: 11.0.8
+  minimatch: 11.0.10
   # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f:
   # command injection, via execa in Nuxt devtools-kit. Oldest fixed release.
   cross-spawn: 7.1.1
