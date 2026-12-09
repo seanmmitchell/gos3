@@ -530,4 +530,37 @@ func TestObjectReadSubresourceHeadersNeedPermission(t *testing.T) {
 		check(t, e.anon(http.MethodHead, "/b/pub", nil, nil), 200, nil)
 		check(t, e.anon(http.MethodGet, "/b/pub", nil, objHdr("Range", "bytes=0-0")), 206, nil)
 	})
+	// The checks evaluate the requested version: a grant conditioned on
+	// s3:VersionId covers a read of that version only.
+	t.Run("version condition", func(t *testing.T) {
+		e.putPolicy("byversion", fmt.Sprintf(`{"Version":"2012-10-17","Statement":[
+			{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion"],"Resource":"arn:aws:s3:::b/*"},
+			{"Effect":"Allow","Action":["s3:GetObjectVersionTagging","s3:GetObjectRetention","s3:GetObjectLegalHold"],
+			 "Resource":"arn:aws:s3:::b/*","Condition":{"StringEquals":{"s3:VersionId":%q}}}]}`, vid))
+		u := e.createUser("byversion", "byversion")
+		all := map[string]bool{tagCount: true, lockMode: true, lockDate: true, hold: true}
+		check(t, e.signedAs(u, http.MethodHead, "/b/k?versionId="+vid, nil, nil), 200, all)
+		check(t, e.signedAs(u, http.MethodGet, "/b/k?versionId="+vid, nil, nil), 200, all)
+		check(t, e.signedAs(u, http.MethodHead, "/b/k", nil, nil), 200, nil)
+	})
+	// The access log keeps the read's own decision, not the last denied
+	// header check.
+	t.Run("logged reason", func(t *testing.T) {
+		e.putPolicy("nolockread", `{"Version":"2012-10-17","Statement":[
+			{"Effect":"Allow","Action":"s3:*","Resource":["arn:aws:s3:::b","arn:aws:s3:::b/*"]},
+			{"Effect":"Deny","Action":["s3:GetObjectTagging","s3:GetObjectRetention","s3:GetObjectLegalHold"],"Resource":"arn:aws:s3:::b/*"}]}`)
+		u := e.createUser("nolockread", "nolockread")
+		r := e.signedAs(u, http.MethodHead, "/b/k", nil, nil)
+		check(t, r, 200, nil)
+		id := r.Header.Get("X-Amz-Request-Id")
+		var line string
+		for _, l := range strings.Split(e.logs.String(), "\n") {
+			if strings.Contains(l, `"msg":"s3 request"`) && strings.Contains(l, `"request_id":"`+id+`"`) {
+				line = l
+			}
+		}
+		if id == "" || !strings.Contains(line, `"authz":"allowed by policy nolockread"`) {
+			t.Errorf("access log of request %q does not carry the read's decision: %s", id, line)
+		}
+	})
 }
