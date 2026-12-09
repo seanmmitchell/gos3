@@ -4,8 +4,8 @@
   "scope": "The pasted inventory was available; the referenced full scratchpad audit reports were not present in this checkout. Source triage alone is not exploit validation. Proposed fixes are not merged.",
   "counts": {
     "fixed-in-proposed-pr": 32,
-    "partly-addressed": 1,
-    "open": 59
+    "partly-addressed": 2,
+    "open": 58
   },
   "severity_counts": {
     "Medium": 1,
@@ -562,9 +562,10 @@
       "title": "Compressibility leaks to the remote",
       "audited_location": "internal/storage/compress/compress.go:193",
       "original_status": "open",
-      "status": "open",
-      "validation": "source-triage-only; no independent exploit reproduction claimed",
-      "assessment": "Compression changes stored lengths, revealing compressibility. This is an encryption leakage/tradeoff question; padding policy and threat model are unresolved."
+      "status": "partly-addressed",
+      "validation": "Reproduced as GHSA-qr33-2w63-f364: with an s3 backing, a KEK, AES256 and DEFLATE, a correct guess within 32 KiB of a secret in the same object stored a few dozen bytes smaller on the remote than wrong guesses; no signal beyond DEFLATE's 32 KiB window. Random blocks stay at the fixed raw size.",
+      "assessment": "Threat model (chosen): compress-then-encrypt is an accepted, documented tradeoff. Compression is opt-in per bucket (unless compression.mode is enforced), and exploiting it needs attacker-chosen bytes within 32 KiB of a secret in one object, repeated writes, and an observer of per-version stored sizes. Such observers include the remote of an s3 backing, which sees blob sizes and the unencrypted StoredSize (\"st\") in the metadata journal and snapshots, and readers of an fs data directory. docs/security.md, operations.md#compression and encryption.md now say so and advise keeping compression off for buckets that mix untrusted input with secrets. Not adopted: padding compressed blocks to a coarse boundary only coarsens the signal (an attacker who controls the input can align it to a boundary), and refusing compression for encrypted buckets would silently override compression.mode enforced; revisit if a padded or length-hiding format is wanted.",
+      "branch": "fix/compression-size-leak"
     },
     {
       "id": "G-36",
