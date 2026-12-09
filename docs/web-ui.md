@@ -400,7 +400,10 @@ where `kind` is `gos3` or `s3`.
   the secret of a remembered connection turns "remember" off).
 - Several open tabs share connection changes (added, edited and removed
   connections and remembered secrets). The active server and secrets kept
-  only for the session stay per tab.
+  only for the session stay per tab. A secret kept for the session is used
+  only with the access key, endpoint and fallback relay it was entered for:
+  when another tab or a changed preset moves the connection, the console
+  asks for the secret again, also after a reload.
 - Downloads and share links are presigned URLs (up to 7 days).
 - Keys entered on the sign-in page ("Connect to a server") are checked
   against the endpoint you typed and stored only with that endpoint: on a

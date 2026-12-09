@@ -6,7 +6,9 @@
 //   ('gos3.connections.v1').
 // - secretAccessKey is written to localStorage only when remember = true;
 //   otherwise it is kept in sessionStorage ('gos3.secrets.v1') and is gone
-//   when the browser session ends.
+//   when the browser session ends. A session secret is stored with the
+//   access key, endpoint and fallback relay it was entered for, and is only
+//   used again for those (secretFits).
 // - Presets (runtime config NUXT_PUBLIC_SERVERS and `${baseURL}servers.json`)
 //   are merged in on every start; removing a preset hides it permanently.
 // - The "default server" (opened first: dashboard/server list order, sidebar
@@ -116,7 +118,27 @@ interface PersistedState {
   dismissedPresets: string[]
 }
 
-type SecretMap = Record<string, { secretAccessKey: string }>
+/**
+ * Secrets kept for the session, by connection ID, each with the access key,
+ * endpoint and fallback relay it was entered for. Entries without an endpoint
+ * (written by older versions) are not used.
+ */
+type SessionSecret = { secretAccessKey: string } & Partial<Pick<Connection, 'accessKeyId' | 'endpoint' | 'proxyConnectionId'>>
+type SecretMap = Record<string, SessionSecret>
+
+/**
+ * True when a session secret entered for `bound` may sign for `c`: same
+ * access key, same endpoint, and the same fallback relay or none (without
+ * one, requests go straight to the endpoint the key was entered for).
+ * Connection IDs alone do not tell: another tab may move a preset to a new
+ * endpoint under the same ID (applyPresets), and derived preset IDs collide.
+ */
+function secretFits(c: Connection, bound: SessionSecret | Connection): boolean {
+  return !!bound.endpoint
+    && bound.accessKeyId === c.accessKeyId
+    && sameEndpoint(bound.endpoint, c.endpoint)
+    && (!c.proxyConnectionId || c.proxyConnectionId === bound.proxyConnectionId)
+}
 
 export interface InitOptions {
   /** runtimeConfig.public.servers (JSON string or already-parsed value). */
@@ -271,7 +293,9 @@ export const useConnectionsStore = defineStore('connections', () => {
     const secrets: SecretMap = {}
     const stored: Connection[] = connections.value.map((c) => {
       if (c.remember) return { ...c }
-      if (c.secretAccessKey) secrets[c.id] = { secretAccessKey: c.secretAccessKey }
+      if (c.secretAccessKey) {
+        secrets[c.id] = { secretAccessKey: c.secretAccessKey, accessKeyId: c.accessKeyId, endpoint: c.endpoint, proxyConnectionId: c.proxyConnectionId }
+      }
       return { ...c, secretAccessKey: '' }
     })
     const state: PersistedState = {
@@ -296,7 +320,10 @@ export const useConnectionsStore = defineStore('connections', () => {
       for (const raw of state.connections) {
         try {
           const c = completeConnection(raw)
-          if (!c.remember) c.secretAccessKey = secrets[c.id]?.secretAccessKey ?? ''
+          if (!c.remember) {
+            const s = secrets[c.id]
+            c.secretAccessKey = s && secretFits(c, s) ? s.secretAccessKey : ''
+          }
           list.push(c)
         } catch {
           // skip corrupt entries
@@ -334,7 +361,8 @@ export const useConnectionsStore = defineStore('connections', () => {
    * LOCAL_STORAGE_KEY; `raw` is the new value, read from storage when
    * omitted). Definitions, the default server and dismissed presets are
    * adopted; this tab keeps its active server and the secrets it holds for
-   * the session (sessionStorage is per tab) unless the access key changed.
+   * the session (sessionStorage is per tab) while the access key, endpoint
+   * and fallback relay still fit them (secretFits).
    * Dangling relay IDs are dropped as on hydrate, but only in memory: writing
    * back here would answer every 'storage' event with another one, and the
    * next change this tab persists stores the pruned list anyway.
@@ -359,7 +387,7 @@ export const useConnectionsStore = defineStore('connections', () => {
     pruneDanglingRelays(list)
     for (const c of list) {
       const own = mine.get(c.id)
-      if (!c.remember && own && own.accessKeyId === c.accessKeyId) c.secretAccessKey = own.secretAccessKey
+      if (!c.remember && own && secretFits(c, own)) c.secretAccessKey = own.secretAccessKey
       if (own && signingChanged(own, c)) invalidate(c.id)
     }
     for (const id of mine.keys()) {

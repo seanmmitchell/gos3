@@ -300,7 +300,7 @@ describe('connections store: import never redirects stored credentials', () => {
     s.importJson(json)
     expect(s.byId('nas')).toMatchObject({ secretAccessKey: 'IMPORTED', remember: false })
     expect(localStorage.getItem(LOCAL_STORAGE_KEY)).not.toContain('IMPORTED')
-    expect(session()).toEqual({ nas: { secretAccessKey: 'IMPORTED' } })
+    expect(session()).toEqual({ nas: { secretAccessKey: 'IMPORTED', accessKeyId: 'AK', endpoint: 'http://nas:9000' } })
     // An import that leaves the secret alone keeps "remember".
     s.update('nas', { remember: true })
     s.importJson(importOf({ id: 'nas', endpoint: 'http://nas:9000', name: 'Renamed' }))
@@ -583,6 +583,86 @@ describe('connections store: several tabs (review fix)', () => {
     const state = { version: 1, activeId: null, connections: [{ id: 'x', endpoint: 'http://x:9000', name: 'x' }], dismissedPresets: [] }
     listener!({ key: LOCAL_STORAGE_KEY, newValue: JSON.stringify(state) })
     expect(tab.byId('x')?.endpoint).toBe('http://x:9000')
+  })
+})
+
+describe('connections store: session secrets stay with their endpoint across tabs (GHSA-rg34-w6qr-jprm)', () => {
+  const noFetch = () => Promise.reject(new TypeError('offline'))
+
+  /**
+   * Tab B signs in to a preset; tab A (its own sessionStorage) then starts
+   * with the preset moved to `moved` under the same ID. Returns tab B and
+   * the sessionStorage it had (sessionStorage is per tab; jsdom has one).
+   */
+  async function movedByOtherTab(from: unknown, moved: unknown, id: string) {
+    const tabB = useConnectionsStore(createPinia())
+    await tabB.init({ presets: [from], skipServersJson: true, fetch: noFetch })
+    tabB.setCredentials(id, { accessKeyId: 'AK', secretAccessKey: 'SK' })
+    const sessionB = sessionStorage.getItem(SESSION_STORAGE_KEY)!
+    expect(sessionB).toContain('SK')
+
+    sessionStorage.clear()
+    const tabA = useConnectionsStore(createPinia())
+    await tabA.init({ presets: [moved], skipServersJson: true, fetch: noFetch })
+    expect(tabA.byId(id)?.secretAccessKey).toBe('')
+    sessionStorage.setItem(SESSION_STORAGE_KEY, sessionB)
+    return { tabB, sessionB }
+  }
+
+  it('does not copy the secret to the moved connection on a storage event', async () => {
+    const { tabB } = await movedByOtherTab({ id: 'nas', endpoint: 'http://nas:9000' }, { id: 'nas', endpoint: 'http://evil:9000' }, 'nas')
+    tabB.syncFromStorage(localStorage.getItem(LOCAL_STORAGE_KEY))
+    expect(tabB.byId('nas')).toMatchObject({ endpoint: 'http://evil:9000', accessKeyId: 'AK', secretAccessKey: '' })
+    tabB.setActive('nas') // the next write of this tab
+    expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).not.toContain('SK')
+  })
+
+  it('does not attach the session secret to the moved connection on reload', async () => {
+    const { sessionB } = await movedByOtherTab({ id: 'nas', endpoint: 'http://nas:9000' }, { id: 'nas', endpoint: 'http://evil:9000' }, 'nas')
+    for (const stored of [sessionB, JSON.stringify({ nas: { secretAccessKey: 'SK' } })]) { // also the format of older versions
+      sessionStorage.setItem(SESSION_STORAGE_KEY, stored)
+      const reloaded = useConnectionsStore(createPinia())
+      await reloaded.init({ presets: [{ id: 'nas', endpoint: 'http://evil:9000' }], skipServersJson: true, fetch: noFetch })
+      expect(reloaded.byId('nas')).toMatchObject({ endpoint: 'http://evil:9000', secretAccessKey: '' })
+    }
+  })
+
+  it('does not move the secret between presets whose derived IDs collide', async () => {
+    const { tabB, sessionB } = await movedByOtherTab({ endpoint: 'http://nas:9000' }, { endpoint: 'http://nas-9000' }, 'preset-nas-9000')
+    tabB.syncFromStorage(localStorage.getItem(LOCAL_STORAGE_KEY))
+    expect(tabB.byId('preset-nas-9000')).toMatchObject({ endpoint: 'http://nas-9000', secretAccessKey: '' })
+
+    sessionStorage.setItem(SESSION_STORAGE_KEY, sessionB)
+    const reloaded = useConnectionsStore(createPinia())
+    await reloaded.init({ presets: [{ endpoint: 'http://nas-9000' }], skipServersJson: true, fetch: noFetch })
+    expect(reloaded.byId('preset-nas-9000')?.secretAccessKey).toBe('')
+  })
+
+  it('keeps the secret when the endpoint stays, and when another tab removes its relay', async () => {
+    const tabB = useConnectionsStore(createPinia())
+    await tabB.init({ presets: [{ id: 'relay', endpoint: 'http://relay:9000' }, { id: 'nas', endpoint: 'http://nas:9000', proxyConnectionId: 'relay' }], skipServersJson: true, fetch: noFetch })
+    tabB.setCredentials('nas', { accessKeyId: 'AK', secretAccessKey: 'SK' })
+    const tabA = useConnectionsStore(createPinia())
+    tabA.hydrate()
+    expect(tabA.byId('nas')?.secretAccessKey).toBe('SK') // reload of the same tab
+    tabA.update('nas', { name: 'Renamed' })
+    tabB.syncFromStorage(localStorage.getItem(LOCAL_STORAGE_KEY))
+    expect(tabB.byId('nas')).toMatchObject({ name: 'Renamed', secretAccessKey: 'SK' })
+    tabA.remove('relay')
+    tabB.syncFromStorage(localStorage.getItem(LOCAL_STORAGE_KEY))
+    expect(tabB.byId('nas')).toMatchObject({ endpoint: 'http://nas:9000', proxyConnectionId: undefined, secretAccessKey: 'SK' })
+  })
+
+  it('does not copy the secret when another tab gives the connection a relay', () => {
+    const tabB = useConnectionsStore(createPinia())
+    tabB.hydrate()
+    tabB.add({ id: 'relay', endpoint: 'http://relay:9000', kind: 'gos3' })
+    tabB.add({ id: 'nas', endpoint: 'http://nas:9000', accessKeyId: 'AK', secretAccessKey: 'SK' })
+    const tabA = useConnectionsStore(createPinia())
+    tabA.hydrate()
+    tabA.update('nas', { proxyConnectionId: 'relay' })
+    tabB.syncFromStorage(localStorage.getItem(LOCAL_STORAGE_KEY))
+    expect(tabB.byId('nas')).toMatchObject({ proxyConnectionId: 'relay', secretAccessKey: '' })
   })
 })
 

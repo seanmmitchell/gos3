@@ -336,7 +336,9 @@ multipart upload needs `ETag` (else `S3Error` code `MissingETag`).
   `statusOf(id)`, `refreshStatus(id)`, `ensureStatus(id, maxAgeMs)`, `refreshAll()`,
   `findByEndpoint`, `findByServerId`, `embeddedInfo`.
 - Secrets: `secretAccessKey` goes to localStorage only when `remember` is true,
-  otherwise to sessionStorage. `accessKeyId` and the definition always persist.
+  otherwise to sessionStorage, together with the access key, endpoint and relay
+  it was entered for; hydrate and other tabs' updates reuse it only while those
+  match. `accessKeyId` and the definition always persist.
 - Status (`ConnectionStatus.state`): `unknown | checking | online | offline |
   unauthorized | error`, plus `info` (public `/_gos3/info`) and `whoami` (gos3 +
   credentials). For `kind: 's3'` connections the store probes `/_gos3/info` too, so
