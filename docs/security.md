@@ -630,8 +630,12 @@ of discarding them. See [operations.md](operations.md#the-data-directory).
   URL can have their body replaced by anyone on the path, and a captured
   request can be replayed within the 15-minute clock skew (there is no
   replay cache). The admin API therefore refuses unsigned bodies (see
-  [admin-api.md](admin-api.md#authentication--authorization)). Without TLS the
-  data and the responses (including secret keys returned by the admin API
+  [admin-api.md](admin-api.md#authentication--authorization)). A
+  `Content-MD5` header the client includes in the signed headers still
+  protects an unsigned S3 body: it is verified on PutObject, UploadPart,
+  CompleteMultipartUpload (whose body lists the parts to join),
+  DeleteObjects and the bucket and object configuration writes. Without TLS
+  the data and the responses (including secret keys returned by the admin API
   when keys are created) also travel in clear text.
 - With `server.tls_cert` / `tls_key`, gos3 accepts TLS 1.2 or later and serves
   HTTP/2.

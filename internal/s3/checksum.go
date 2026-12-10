@@ -131,6 +131,11 @@ type payloadOptions struct {
 	// (e.g. the multipart upload's checksum algorithm, or CRC64NVME to
 	// always store a default checksum).
 	Algorithms []string
+	// MD5Only checks only Content-MD5 against the body. The x-amz-checksum-*,
+	// x-amz-trailer and checksum algorithm headers are left alone: on
+	// CompleteMultipartUpload they describe the completed object, not the
+	// request body (see checkCompleteHeaders).
+	MD5Only bool
 }
 
 // payloadReader streams a request payload while computing its MD5 (always)
@@ -207,6 +212,9 @@ func (s *Server) newPayloadReader(r *http.Request, rc *reqContext, opts payloadO
 			return nil, s3err.ErrInvalidDigest
 		}
 		p.contentMD5 = b
+	}
+	if opts.MD5Only {
+		return p, nil
 	}
 
 	headerAlgo := ""

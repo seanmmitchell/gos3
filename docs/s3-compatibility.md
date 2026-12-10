@@ -126,7 +126,7 @@ web UI (see [backings.md](backings.md#choosing-the-backing-of-a-bucket)).
 | CreateMultipartUpload | ✅ | Metadata, tags, ACL, storage class, object lock and SSE headers carry over to the object. `x-amz-checksum-algorithm` and `x-amz-checksum-type` (COMPOSITE / FULL_OBJECT). An ACL or tags need `s3:PutObjectAcl` / `s3:PutObjectTagging`. |
 | UploadPart | ✅ | Part numbers 1–10000, parts up to 5 GiB, checksum validation. |
 | UploadPartCopy | ✅ | `x-amz-copy-source-range`, versioned sources, copy-source conditions. |
-| CompleteMultipartUpload | ✅ | Every part except the last must be at least 5 MiB. Multipart ETag `md5(part md5s)-N`. Composite or full-object checksums. `If-None-Match` / `If-Match`. Total size up to 5 TiB. Slow completions send whitespace keep-alives, as AWS does. A list of more than 10000 parts gets the error of its first invalid part number (`InvalidArgument`, or `InvalidPartOrder`) without the rest being read; the body may be at most about 2.4 MiB. |
+| CompleteMultipartUpload | ✅ | Every part except the last must be at least 5 MiB. Multipart ETag `md5(part md5s)-N`. Composite or full-object checksums. `If-None-Match` / `If-Match`. Total size up to 5 TiB. `Content-MD5` is verified against the request body (`InvalidDigest` / `BadDigest`, and nothing is completed); the `x-amz-checksum-*` headers give the completed object's checksum, not the body's. Slow completions send whitespace keep-alives, as AWS does. A list of more than 10000 parts gets the error of its first invalid part number (`InvalidArgument`, or `InvalidPartOrder`) without the rest being read; the body may be at most about 2.4 MiB. |
 | AbortMultipartUpload | ✅ | |
 | ListParts | ✅ | `max-parts`, `part-number-marker`, per-part checksums. |
 
