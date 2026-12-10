@@ -283,6 +283,14 @@ func checksumModeEnabled(h http.Header) bool {
 	return strings.EqualFold(strings.TrimSpace(h.Get("X-Amz-Checksum-Mode")), "ENABLED")
 }
 
+// objectHeaderAccess says which object subresources the caller of a
+// GetObject or HeadObject may read, and so which of their summaries the
+// response carries (as on AWS): the tag count needs s3:GetObjectTagging
+// (s3:GetObjectVersionTagging for a versionId), the retention mode and
+// date s3:GetObjectRetention, and the legal hold s3:GetObjectLegalHold.
+// Reading the object alone does not grant them.
+type objectHeaderAccess struct{ tags, retention, legalHold bool }
+
 // writeObjectHeaders sets the response headers describing an object
 // version (GetObject, HeadObject): Content-Length (full size; ranged
 // responses override it), ETag, Last-Modified, Accept-Ranges, Content-Type
@@ -292,7 +300,9 @@ func checksumModeEnabled(h http.Header) bool {
 // x-amz-server-side-encryption, x-amz-object-lock-*,
 // x-amz-mp-parts-count (multipart objects), x-amz-website-redirect-location
 // and, when checksumMode, x-amz-checksum-<algo> + x-amz-checksum-type.
-func writeObjectHeaders(w http.ResponseWriter, info storage.ObjectInfo, versioned, checksumMode bool) {
+// x-amz-tagging-count and x-amz-object-lock-* are set only as far as
+// access allows.
+func writeObjectHeaders(w http.ResponseWriter, info storage.ObjectInfo, versioned, checksumMode bool, access objectHeaderAccess) {
 	h := w.Header()
 	h.Set("Content-Length", strconv.FormatInt(info.Size, 10))
 	if info.ETag != "" {
@@ -331,18 +341,18 @@ func writeObjectHeaders(w http.ResponseWriter, info storage.ObjectInfo, versione
 	if versioned {
 		set("X-Amz-Version-Id", info.VersionID)
 	}
-	if n := len(info.Tags); n > 0 {
+	if n := len(info.Tags); n > 0 && access.tags {
 		h.Set("X-Amz-Tagging-Count", strconv.Itoa(n))
 	}
 	if info.StorageClass != "" && info.StorageClass != "STANDARD" {
 		h.Set("X-Amz-Storage-Class", info.StorageClass)
 	}
 	setSSEHeaders(h, info.ObjectMeta)
-	if info.RetentionMode != "" && !info.RetainUntil.IsZero() {
+	if info.RetentionMode != "" && !info.RetainUntil.IsZero() && access.retention {
 		h.Set("X-Amz-Object-Lock-Mode", info.RetentionMode)
 		h.Set("X-Amz-Object-Lock-Retain-Until-Date", formatXMLTime(info.RetainUntil))
 	}
-	if info.LegalHold {
+	if info.LegalHold && access.legalHold {
 		h.Set("X-Amz-Object-Lock-Legal-Hold", "ON")
 	}
 	if n := len(info.PartSizes); n > 0 {

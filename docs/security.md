@@ -277,6 +277,16 @@ an untagged source, or `REPLACE` without tags, needs only `s3:GetObject` and
 `writeonly` policy) can therefore neither publish an object through an ACL
 nor plant tags that `s3:ExistingObjectTag` conditions rely on.
 
+Reading an object does not reveal its tags or lock state. GetObject and
+HeadObject send `x-amz-tagging-count` only when the caller is also allowed
+`s3:GetObjectTagging` (`s3:GetObjectVersionTagging` for a `versionId`),
+`x-amz-object-lock-mode` and `x-amz-object-lock-retain-until-date` only
+with `s3:GetObjectRetention`, and `x-amz-object-lock-legal-hold` only with
+`s3:GetObjectLegalHold`. Each is checked like the read itself, for the
+version being served; a caller who may only read the object (through a
+policy, or anonymously through a public object ACL) gets the object
+without these headers.
+
 When a decision depends on the object itself (`s3:ExistingObjectTag/*`
 conditions, or an object ACL for reads), the operation acts on exactly the
 version that was evaluated: reads open that version, and deletes and ACL,

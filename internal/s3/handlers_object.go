@@ -827,7 +827,7 @@ func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, rc *reqCont
 	// The full-object checksum applies when the whole object is served,
 	// which includes part 1 of a single-part object.
 	whole := (partNumber == 0 && rng == nil) || (partNumber > 0 && !multipart)
-	writeObjectHeaders(w, info, versioned, checksumMode && whole)
+	writeObjectHeaders(w, info, versioned, checksumMode && whole, s.objectHeaderAccess(r, rc, vid, info))
 	hdr := w.Header()
 	s.setExpirationHeader(r.Context(), hdr, info)
 	if checksumMode && partNumber > 0 && multipart {
@@ -888,6 +888,46 @@ func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, rc *reqCont
 		panic(http.ErrAbortHandler)
 	}
 	return nil
+}
+
+// objectHeaderAccess decides which subresource headers a GetObject or
+// HeadObject response for info may carry (see objectHeaderAccess). Each
+// action is checked like the read itself (same object, version and
+// condition context) but without failing the request, and only when the
+// object has something to report. The served version is the one these
+// decisions evaluate, and the request's logged decision is the read's.
+func (s *Server) objectHeaderAccess(r *http.Request, rc *reqContext, vid string, info storage.ObjectInfo) objectHeaderAccess {
+	var a objectHeaderAccess
+	hasRetention := info.RetentionMode != "" && !info.RetainUntil.IsZero()
+	if len(info.Tags) == 0 && !hasRetention && !info.LegalHold {
+		return a
+	}
+	ref := objectRef{rc.bucket, rc.key, vid}
+	if _, ok := rc.authzObjects[ref]; !ok {
+		if rc.authzObjects == nil {
+			rc.authzObjects = map[objectRef]authzObject{}
+		}
+		rc.authzObjects[ref] = authzObject{info: info, found: true}
+	}
+	reason := rc.authzReason
+	defer func() { rc.authzReason = reason }()
+	allowed := func(action string) bool {
+		return s.authorizeTarget(r.Context(), r, rc, authzTarget{Action: action, Bucket: rc.bucket, Key: rc.key, VersionID: vid}) == nil
+	}
+	if len(info.Tags) > 0 {
+		action := "s3:GetObjectTagging"
+		if vid != "" {
+			action = "s3:GetObjectVersionTagging"
+		}
+		a.tags = allowed(action)
+	}
+	if hasRetention {
+		a.retention = allowed("s3:GetObjectRetention")
+	}
+	if info.LegalHold {
+		a.legalHold = allowed("s3:GetObjectLegalHold")
+	}
+	return a
 }
 
 // setActiveContentHeaders neutralises active content in object responses.
