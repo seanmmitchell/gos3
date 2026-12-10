@@ -1155,8 +1155,10 @@ UI server bundle (`web/.output/server`).
 
 The nested DigestAlgorithm signature forgery in `node-forge`
 (GHSA-86w9-cpqp-85rv / GHSA-2g46-22mc-6gwp) is fixed in 1.4.1 and later.
-Version 1.4.3 is pinned in `web/pnpm-workspace.yaml` to also fix HTTP
-header ReDoS, TLS client crashes, and small-order Ed25519 key verification.
+Version 1.4.4 is pinned in `web/pnpm-workspace.yaml` to also fix HTTP
+header ReDoS, TLS client crashes, small-order Ed25519 key verification, and
+multi-prime RSA private keys being read as two-prime keys
+(GHSA-w73w-hhm4-q25p).
 The older advisory may still list no patched release. See the [upstream release notes](https://github.com/digitalbazaar/forge/blob/v1.4.1/CHANGELOG.md).
 
 ## Reporting vulnerabilities
