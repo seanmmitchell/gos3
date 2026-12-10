@@ -3,9 +3,9 @@
   "review_date": "2026-10-17",
   "scope": "The pasted inventory was available; the referenced full scratchpad audit reports were not present in this checkout. Source triage alone is not exploit validation. Proposed fixes are not merged.",
   "counts": {
-    "fixed-in-proposed-pr": 33,
+    "fixed-in-proposed-pr": 32,
     "partly-addressed": 1,
-    "open": 58
+    "open": 59
   },
   "severity_counts": {
     "Medium": 1,
@@ -792,11 +792,9 @@
       "title": "Markdown table padding amplification",
       "audited_location": "web/app/composables/useBrowserPreview.ts:141",
       "original_status": "open",
-      "status": "fixed-in-proposed-pr",
-      "branch": "fix/markdown-table-padding-cap",
-      "validation": "web/test/unit/browser-preview.test.ts: renderMarkdown table budget (GHSA-5hrh-9wr8-w237)",
-      "baseline_reproduced": true,
-      "assessment": "Markdown table rows pad to header width. Tables are now capped at 128 columns and a document renders at most 50,000 body cells; later rows are dropped with a note."
+      "status": "open",
+      "validation": "source-triage-only; no independent exploit reproduction claimed",
+      "assessment": "Markdown table rows pad to header width. Need a bounded-output regression and cell/output budget."
     },
     {
       "id": "H-25",
