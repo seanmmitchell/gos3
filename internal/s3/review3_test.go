@@ -2,6 +2,7 @@ package s3
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"net/url"
 	"strings"
@@ -144,6 +145,46 @@ func TestSignatureAgeCondition(t *testing.T) {
 	body, ct = objPostBody(t, objSignedPostFields(t, dave, time.Now().Add(time.Hour), conds, objPostField{"key", "posted"}), "f.txt", []byte("x"))
 	if resp := objPost(e, "sigage", body, ct); resp.StatusCode/100 != 2 {
 		t.Errorf("fresh POST policy: %d %s", resp.StatusCode, resp.Data)
+	}
+
+	// The signature covers only the policy. Under a starts-with condition
+	// on $x-amz-date the holder of an old form can move its date to now,
+	// so the form counts as signed at the start of its UTC day
+	// (GHSA-r3jq-3887-2725).
+	signed := time.Now().UTC().Add(-20 * time.Minute)
+	credStr := dave.AccessKey + "/" + signed.Format("20060102") + "/us-east-1/s3/aws4_request"
+	doc := `{"expiration":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `","conditions":[` +
+		`{"bucket":"sigage"},["starts-with","$key",""],{"x-amz-algorithm":"AWS4-HMAC-SHA256"},` +
+		`{"x-amz-credential":"` + credStr + `"},["starts-with","$x-amz-date","` + signed.Format("20060102") + `T"]]}`
+	policy := base64.StdEncoding.EncodeToString([]byte(doc))
+	sig := auth.PostPolicySignature(dave.SecretKey, signed.Format("20060102"), "us-east-1", policy)
+	for _, date := range []string{
+		signed.Format("20060102T150405Z"),
+		signed.Format("20060102") + time.Now().UTC().Format("T150405Z"),
+	} {
+		body, ct := objPostBody(t, []objPostField{{"key", "rewritten"}, {"x-amz-algorithm", "AWS4-HMAC-SHA256"},
+			{"x-amz-credential", credStr}, {"x-amz-date", date}, {"policy", policy}, {"x-amz-signature", sig}}, "f.txt", []byte("x"))
+		if resp := objPost(e, "sigage", body, ct); resp.StatusCode != 403 {
+			t.Errorf("starts-with POST policy dated %s: %d %s", date, resp.StatusCode, resp.Data)
+		}
+	}
+	// A form dated beyond the clock skew in the future is not valid yet.
+	form, err = auth.SignPostPolicy(dave, "us-east-1", time.Now().Add(30*time.Minute), time.Now().Add(time.Hour), conds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields = []objPostField{{"key", "future"}}
+	for _, k := range []string{"x-amz-algorithm", "x-amz-credential", "x-amz-date", "policy", "x-amz-signature"} {
+		fields = append(fields, objPostField{k, form[k]})
+	}
+	body, ct = objPostBody(t, fields, "f.txt", []byte("x"))
+	if resp := objPost(e, "sigage", body, ct); resp.StatusCode != 403 {
+		t.Errorf("future POST policy: %d %s", resp.StatusCode, resp.Data)
+	}
+	for _, k := range []string{"rewritten", "future"} {
+		if _, err := e.backend.GetObjectInfo(context.Background(), "sigage", k, ""); err == nil {
+			t.Errorf("object %s was stored", k)
+		}
 	}
 }
 

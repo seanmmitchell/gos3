@@ -37,8 +37,15 @@ the settings to review before you expose a server.
 - Every S3 and admin API request is authenticated with **AWS Signature
   Version 4**: an `Authorization` header, a presigned URL (at most 7 days) or a
   signed POST policy. Signatures are compared in constant time, and the allowed
-  clock skew is 15 minutes. SigV2 is rejected, and so are session tokens
-  (there is no STS).
+  clock skew is 15 minutes. A presigned URL or POST form dated more than that
+  in the future is refused until it is valid; a POST form's age is otherwise
+  bounded only by its policy's `expiration`. SigV2 is rejected, and so are
+  session tokens (there is no STS).
+- A POST form's signature covers only its policy, so its `x-amz-date` is
+  trusted for `s3:signatureAge` only when the policy binds it with an `eq`
+  condition (as AWS SDKs and `auth.SignPostPolicy` do). Under a
+  `starts-with` condition the holder could rewrite the time of day, so the
+  form counts as signed at the start of its credential's UTC day.
 - Requests without a signature are anonymous. They are allowed only by a bucket
   policy with `"Principal": "*"` or by a public canned ACL, and the admin API
   never allows them.

@@ -258,3 +258,58 @@ func TestVerifyPostPolicyErrors(t *testing.T) {
 		})
 	}
 }
+
+// TestPostPolicySigningTime: a form dated more than the clock skew in the
+// future is not valid yet, and PostPolicySignedAt trusts the form's
+// x-amz-date only when an eq condition binds it. Under starts-with anyone
+// holding the form can rewrite the time of day, so the start of the
+// credential's day is used instead (GHSA-r3jq-3887-2725).
+func TestPostPolicySigningTime(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	v := newTestVerifier(now)
+	exp := now.Add(24 * time.Hour).Format(time.RFC3339)
+	form := func(dateCond, date string) PostPolicyForm {
+		policy := policyB64(`{"expiration":"` + exp + `","conditions":[{"x-amz-algorithm":"AWS4-HMAC-SHA256"},` +
+			`{"x-amz-credential":"` + testAK + `/20261209/us-east-1/s3/aws4_request"},` + dateCond + `]}`)
+		return PostPolicyForm{
+			"policy":           policy,
+			"x-amz-algorithm":  "AWS4-HMAC-SHA256",
+			"x-amz-credential": testAK + "/20261209/us-east-1/s3/aws4_request",
+			"x-amz-date":       date,
+			"x-amz-signature":  PostPolicySignature(testSK, "20261209", "us-east-1", policy),
+		}
+	}
+	for _, tc := range []struct {
+		name, cond, date string
+		code             string
+		signedAt         time.Time
+	}{
+		{"eq past", `{"x-amz-date":"20261209T100000Z"}`, "20261209T100000Z", "", time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)},
+		{"eq array", `["eq","$X-Amz-Date","20261209T113000Z"]`, "20261209T113000Z", "", time.Date(2026, 12, 9, 11, 30, 0, 0, time.UTC)},
+		{"eq within skew", `{"x-amz-date":"20261209T121500Z"}`, "20261209T121500Z", "", time.Date(2026, 12, 9, 12, 15, 0, 0, time.UTC)},
+		{"eq future", `{"x-amz-date":"20261209T123000Z"}`, "20261209T123000Z", "AccessDenied", time.Time{}},
+		{"starts-with original", `["starts-with","$x-amz-date","20261209T"]`, "20261209T100000Z", "", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)},
+		{"starts-with rewritten", `["starts-with","$x-amz-date","20261209T"]`, "20261209T120000Z", "", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)},
+		{"starts-with future", `["starts-with","$x-amz-date","20261209T"]`, "20261209T235959Z", "AccessDenied", time.Time{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := form(tc.cond, tc.date)
+			_, p, err := v.VerifyPostPolicy(f)
+			if errCode(err) != tc.code {
+				t.Fatalf("verify: got %v, want %q", err, tc.code)
+			}
+			if err != nil {
+				return
+			}
+			if err := CheckPostPolicy(p, f, 1); err != nil {
+				t.Fatalf("CheckPostPolicy: %v", err)
+			}
+			if got := PostPolicySignedAt(p, f); !got.Equal(tc.signedAt) {
+				t.Errorf("PostPolicySignedAt = %v, want %v", got, tc.signedAt)
+			}
+		})
+	}
+	if got := PostPolicySignedAt(nil, form("", "20261209T100000Z")); !got.IsZero() {
+		t.Errorf("nil policy: %v", got)
+	}
+}
