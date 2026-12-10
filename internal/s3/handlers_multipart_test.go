@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"math/rand"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 
+	"github.com/seanmmitchell/gos3/internal/auth"
 	"github.com/seanmmitchell/gos3/internal/storage"
 )
 
@@ -848,4 +853,101 @@ func TestMultipartAnonymousInitiator(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(resp.Data), "<Initiator><ID>"+ownerFor(anonymousInitiator).ID+"</ID><DisplayName>anonymous</DisplayName></Initiator>") {
 		t.Fatalf("anonymous listing: %d %s", resp.StatusCode, resp.Data)
 	}
+}
+
+// TestCompleteMultipartContentMD5 checks that CompleteMultipartUpload
+// verifies Content-MD5 against its XML body (GHSA-mf7f-pxrg-9vp4), before
+// anything is completed, while the x-amz-checksum-* headers keep
+// describing the completed object.
+func TestCompleteMultipartContentMD5(t *testing.T) {
+	mpSetMinPartSize(t, 1)
+	e := newTestEnv(t)
+	e.createBucket("mp")
+	ctx := context.Background()
+	p1, p2 := []byte("first part"), []byte("second part")
+	b64MD5 := func(b []byte) string {
+		sum := md5.Sum(b)
+		return base64.StdEncoding.EncodeToString(sum[:])
+	}
+	// start creates a CRC32 FULL_OBJECT upload of two parts and returns
+	// its id and the part ETags.
+	start := func(key string) (string, string, string) {
+		t.Helper()
+		id := mpRawCreate(t, e, "mp", key, http.Header{
+			"X-Amz-Checksum-Algorithm": {"CRC32"}, "X-Amz-Checksum-Type": {"FULL_OBJECT"},
+		})
+		var etags [2]string
+		for i, p := range [][]byte{p1, p2} {
+			resp := e.signed(http.MethodPut, mpPath("mp", key, mpQuery("uploadId", id, "partNumber", strconv.Itoa(i+1))), p, nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("UploadPart %d: %d %s", i+1, resp.StatusCode, resp.Data)
+			}
+			etags[i] = resp.Header.Get("ETag")
+		}
+		return id, etags[0], etags[1]
+	}
+	// notCompleted checks that a rejected Complete left the upload open.
+	notCompleted := func(key, id string) {
+		t.Helper()
+		if _, err := e.backend.GetObjectInfo(ctx, "mp", key, ""); err == nil {
+			t.Fatalf("%s was completed", key)
+		}
+		if resp := e.signed(http.MethodGet, mpPath("mp", key, mpQuery("uploadId", id)), nil, nil); resp.StatusCode != http.StatusOK {
+			t.Fatalf("ListParts after rejected Complete: %d %s", resp.StatusCode, resp.Data)
+		}
+	}
+	var crc [4]byte
+	binary.BigEndian.PutUint32(crc[:], crc32.ChecksumIEEE(append(append([]byte{}, p1...), p2...)))
+	fullCRC32 := base64.StdEncoding.EncodeToString(crc[:])
+
+	for _, tc := range []struct {
+		name   string
+		md5    func(body []byte) string
+		status int
+		code   string
+	}{
+		{"wrong", func([]byte) string { return b64MD5([]byte("other")) }, 400, "BadDigest"},
+		{"not base64", func([]byte) string { return "not-base64!" }, 400, "InvalidDigest"},
+		{"wrong length", func([]byte) string { return base64.StdEncoding.EncodeToString([]byte("short")) }, 400, "InvalidDigest"},
+		{"correct", b64MD5, 200, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := "md5-" + strings.ReplaceAll(tc.name, " ", "-")
+			id, e1, e2 := start(key)
+			body := mpCompleteBody("1", e1, "2", e2)
+			resp := e.signed(http.MethodPost, mpPath("mp", key, mpQuery("uploadId", id)), body, http.Header{
+				"Content-Md5":          {tc.md5(body)},
+				"X-Amz-Checksum-Crc32": {fullCRC32},
+				"X-Amz-Checksum-Type":  {"FULL_OBJECT"},
+			})
+			if resp.StatusCode != tc.status || resp.code() != tc.code {
+				t.Fatalf("got %d %q, want %d %s: %s", resp.StatusCode, resp.code(), tc.status, tc.code, resp.Data)
+			}
+			if tc.status != http.StatusOK {
+				notCompleted(key, id)
+				return
+			}
+			info, err := e.backend.GetObjectInfo(ctx, "mp", key, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size != int64(len(p1)+len(p2)) || info.ETag != strings.Trim(mpExpectedETag(p1, p2), `"`) {
+				t.Fatalf("completed object: size %d etag %s", info.Size, info.ETag)
+			}
+		})
+	}
+
+	// Over UNSIGNED-PAYLOAD only Content-MD5 protects the part list: a body
+	// that drops a part no longer matches the digest of the full list.
+	id, e1, e2 := start("unsigned")
+	req := e.newRequest(http.MethodPost, mpPath("mp", "unsigned", mpQuery("uploadId", id)), mpCompleteBody("1", e1), http.Header{
+		"Content-Md5": {b64MD5(mpCompleteBody("1", e1, "2", e2))},
+	})
+	if err := auth.SignRequest(req, testRoot, "us-east-1", "s3", auth.PayloadUnsigned, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if resp := e.do(req); resp.StatusCode != http.StatusBadRequest || resp.code() != "BadDigest" {
+		t.Fatalf("tampered unsigned Complete: %d %q %s", resp.StatusCode, resp.code(), resp.Data)
+	}
+	notCompleted("unsigned", id)
 }
