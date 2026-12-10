@@ -33,7 +33,9 @@ runs:
           echo "$sum  $download" | shasum -a 256 -c -
         fi
         case "$asset" in
-          *.zip) unzip -p "$download" "restic_${version}_windows_amd64.exe" > "$dir/restic.exe" ;;
+          # Windows runner images stopped shipping unzip (windows-2025
+          # 20261207); the bsdtar built into Windows reads zip archives.
+          *.zip) "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xOf "$download" "restic_${version}_windows_amd64.exe" > "$dir/restic.exe" ;;
           *)     bzip2 -dc "$download" > "$dir/restic"; chmod +x "$dir/restic" ;;
         esac
         rm -f "$download"
