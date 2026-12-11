@@ -40,7 +40,7 @@ v0.2.0 was built while the repository was private and has no GitHub
 attestations. Making the repository public does not add attestations to older
 artifacts; see [verification and its limits](releasing.md#verifying-a-release).
 
-To build from source you need Go 1.26.11 or newer (`go.mod` requires it, for
+To build from source you need Go 1.26.12 or newer (`go.mod` requires it, for
 the standard library's security fixes), Node.js 22 and pnpm (via corepack):
 
 ```sh
@@ -158,7 +158,7 @@ Notes:
   SHA-256 sums in the `Dockerfile` (from the release's signed `SHA256SUMS`),
   the same pins in `.github/actions/setup-restic/action.yml` (CI) and the
   license URL in `internal/tools/notices`, then run `make notices`.
-- The base images (`node:24-bookworm-slim`, `golang:1.27.4-bookworm`,
+- The base images (`node:24-bookworm-slim`, `golang:1.27.5-bookworm`,
   `gcr.io/distroless/static-debian12:nonroot`) and the Dockerfile frontend
   are pinned by digest, and the GitHub Actions in `.github/workflows` by
   commit SHA, so a retagged upstream image or action cannot change a release.
