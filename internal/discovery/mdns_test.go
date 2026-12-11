@@ -571,6 +571,68 @@ func TestMDNSBrowserSendersKeptApart(t *testing.T) {
 	}
 }
 
+// TestMDNSBrowserHostNamesPerSender: one on-link sender flooding address
+// records for junk host names fills only its own share of the host table,
+// so other senders' answers (complete or completed by a follow-up) still
+// become candidates (GHSA-qc9r-8qxc-4rg3).
+func TestMDNSBrowserHostNamesPerSender(t *testing.T) {
+	b := newMDNSBrowser("", testNets())
+	feed := func(from string, rrs ...string) {
+		b.receive(mdnsReceived{data: response(t, rrs...), src: src(from), ttl: 255})
+	}
+	for d := range 4 {
+		rrs := make([]string, 0, mdnsMaxRecords)
+		for i := range mdnsMaxRecords {
+			rrs = append(rrs, fmt.Sprintf("junk%d-%d.local. 120 IN A 10.0.0.66", d, i))
+		}
+		feed("10.0.0.66:5353", rrs...)
+	}
+	if n := len(b.hosts); n > mdnsMaxPerSource {
+		t.Errorf("host names from one sender: %d, want at most %d", n, mdnsMaxPerSource)
+	}
+
+	// A complete answer from another sender.
+	feed("10.0.0.7:5353", serviceRRs("nas", "nas.local.", 9000, "10.0.0.7", "id0000000000000c")...)
+	// An answer whose address arrives in a follow-up response.
+	fq := "nas2." + mdnsServiceName
+	feed("10.0.0.8:5353", mdnsServiceName+" 120 IN PTR "+fq, fq+" 120 IN SRV 10 1 9000 nas2.local.", fq+` 120 IN TXT "id=id0000000000000d"`)
+	feed("10.0.0.8:5353", "nas2.local. 120 IN A 10.0.0.8")
+
+	got := map[string][]string{}
+	for _, c := range b.candidates() {
+		got[c.id] = c.urls
+	}
+	want := map[string][]string{
+		"id0000000000000c": {"http://10.0.0.7:9000"},
+		"id0000000000000d": {"http://10.0.0.8:9000"},
+	}
+	if len(got) != len(want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+	for id, urls := range want {
+		if !slices.Equal(got[id], urls) {
+			t.Errorf("%s: urls = %v, want %v", id, got[id], urls)
+		}
+	}
+	// The budget counts host names, not addresses: a sender on this host
+	// (whose loopback and local addresses are accepted) that reports many
+	// addresses for one name can still add its other names.
+	b = newMDNSBrowser("", testNets())
+	rrs := make([]string, 0, mdnsMaxHostAddrs+1)
+	for i := range mdnsMaxHostAddrs {
+		rrs = append(rrs, fmt.Sprintf("a.local. 120 IN A 127.0.0.%d", i+1))
+	}
+	feed("10.0.0.1:5353", rrs...)
+	feed("10.0.0.1:5353", "b.local. 120 IN A 127.0.0.1")
+	ka, kb := mdnsKey{src: netip.MustParseAddr("10.0.0.1"), name: "a.local."}, mdnsKey{src: netip.MustParseAddr("10.0.0.1"), name: "b.local."}
+	if n := len(b.hosts[ka]); n != mdnsMaxHostAddrs {
+		t.Errorf("a.local. addresses: %d, want %d", n, mdnsMaxHostAddrs)
+	}
+	if _, ok := b.hosts[kb]; !ok || len(b.hosts) != 2 {
+		t.Errorf("host names from a local sender: %d (b.local. kept: %v), want 2", len(b.hosts), ok)
+	}
+}
+
 // TestMDNSBrowserFollowUps: incomplete answers trigger (bounded, one-time)
 // follow-up questions, and the answers complete the instance.
 func TestMDNSBrowserFollowUps(t *testing.T) {

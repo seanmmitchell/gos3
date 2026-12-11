@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/seanmmitchell/gos3/internal/netguard"
 )
 
 // Bucket kinds of an s3 backing (S3Config.DefaultKind), the values of
@@ -632,6 +635,12 @@ func validateS3(key, name string, s S3Config, systemDir string) error {
 	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Opaque != "" ||
 		u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil:
 		return fmt.Errorf("%s.endpoint: %q must be an absolute http:// or https:// URL without a path or user information", key, redactEndpoint(s.Endpoint))
+	}
+	// gos3 never connects to these addresses (the s3 client's dial guard
+	// refuses them too, but not behind an HTTP proxy). Names are resolved
+	// and checked when the admin API changes an endpoint.
+	if err := netguard.CheckHost(context.Background(), u.Hostname(), nil); err != nil {
+		return fmt.Errorf("%s.endpoint: %q: %w", key, redactEndpoint(s.Endpoint), err)
 	}
 	if s.Region != "" && !regionRe.MatchString(s.Region) {
 		return fmt.Errorf("%s.region: %q must be lowercase letters, digits and '-'", key, s.Region)

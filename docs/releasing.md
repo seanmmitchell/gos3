@@ -36,7 +36,9 @@ Required checks on both branches: `Go (fmt, vet, test, e2e)`,
 `Web UI (typecheck, test, build)`, `Playwright (mocked, real server, standalone)`,
 `Compatibility (boto3, AWS CLI)`, `Docker images` (all from `ci.yml`),
 `No DO NOT MERGE label` (from `do-not-merge.yml`),
-`Socket Security: Pull Request Alerts` and `GitGuardian Security Checks`.
+`Socket Security: Pull Request Alerts`, `GitGuardian Security Checks` and
+`Agent docs` (from `agent-checks.yml`). `dev` also requires `PR evidence` from
+the same workflow; it is skipped on the `dev` to `main` release pull request.
 `No DO NOT MERGE label` fails while the pull request has the `DO NOT MERGE`
 label and passes again when the label is removed, so the label blocks a
 merge into either branch. A required check is matched by name: after
@@ -48,7 +50,10 @@ Notes:
 - **No required approvals.** gos3 has a single maintainer, and GitHub does
   not let authors approve their own pull requests. When a second maintainer
   joins, raise `required_approving_review_count` (and consider
-  `require_last_push_approval`) in both branch rulesets.
+  `require_last_push_approval`) in both branch rulesets. Both already set
+  `require_extra_approval_for_unattributed_changes` (GitHub's default): once
+  approvals are required, a Copilot pull request not attributed to a person
+  needs one more. It has no effect while no approvals are required.
 - **Signed commits on main only.** `main` requires signed commits; `dev`
   and feature branches do not. GitHub signs the commits it creates when
   merging pull requests.

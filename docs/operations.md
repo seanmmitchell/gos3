@@ -524,6 +524,13 @@ and reads back about 330 MB/s; each request uses one core. It pays off for text,
 uncompressed images and backups of such data; it does nothing for media and
 archives, which the default skip list leaves alone.
 
+The stored size of a compressed object depends on its content, also when the
+object is encrypted. It shows in the admin API's usage totals, in the data
+directory, and on an s3 backing to the remote service (as object sizes and in
+the metadata journal). Keep compression off for buckets that mix untrusted
+input with secrets in single objects; see
+[security.md](security.md#s3-backings).
+
 ## Graceful shutdown and restarts
 
 SIGTERM or SIGINT stops accepting connections, lets in-flight requests finish

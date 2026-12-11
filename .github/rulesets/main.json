@@ -20,6 +20,7 @@
         "dismiss_stale_reviews_on_push": true,
         "require_code_owner_review": false,
         "require_last_push_approval": false,
+        "require_extra_approval_for_unattributed_changes": true,
         "required_review_thread_resolution": true,
         "allowed_merge_methods": ["merge"]
       }
@@ -39,6 +40,7 @@
           { "context": "Compatibility (boto3, AWS CLI)", "integration_id": 15368 },
           { "context": "Docker images", "integration_id": 15368 },
           { "context": "No DO NOT MERGE label", "integration_id": 15368 },
+          { "context": "Agent docs", "integration_id": 15368 },
           { "context": "Socket Security: Pull Request Alerts", "integration_id": 156372 },
           { "context": "GitGuardian Security Checks", "integration_id": 46505 }
         ]

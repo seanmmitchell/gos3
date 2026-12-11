@@ -55,7 +55,8 @@ test('release notice, settings save, and nonintrusive error status', async ({ pa
   await expect(notice(page).getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', release('v0.2.3').url)
   await expect(page.getByRole('heading', { name: 'Release check status' })).toBeVisible()
   if (process.env.UPDATE_SCREENSHOTS === '1') {
-    const dir = resolve('../docs/screenshots/updates')
+    // The notice is a PR preview only (git-ignored); settings.png below is a docs picture.
+    const dir = resolve('../.evidence/screenshots/updates')
     await mkdir(dir, { recursive: true })
     await page.screenshot({ path: resolve(dir, 'release-notice.png'), fullPage: true })
   }

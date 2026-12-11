@@ -125,7 +125,9 @@ from outside the local network anyway, or set `discovery.mdns: false` (or
   packet's source address, or, when the sender is this host, a loopback or
   local address. So an mDNS answer can only make the server probe the
   responder itself (like a beacon), never another host or a loopback port.
-- At most 256 instances per browse, 16 per sender. Candidate URL =
+- At most 256 instances per browse, 16 per sender, and likewise at most
+  256 host names with addresses per browse, 16 per sender (each with at
+  most 16 addresses). Candidate URL =
   `<scheme>://<ip>:<port>` (IPv4 preferred, then IPv6 with the interface
   zone for link-local addresses); an instance needs SRV, TXT and an
   accepted address.

@@ -37,8 +37,15 @@ the settings to review before you expose a server.
 - Every S3 and admin API request is authenticated with **AWS Signature
   Version 4**: an `Authorization` header, a presigned URL (at most 7 days) or a
   signed POST policy. Signatures are compared in constant time, and the allowed
-  clock skew is 15 minutes. SigV2 is rejected, and so are session tokens
-  (there is no STS).
+  clock skew is 15 minutes. A presigned URL or POST form dated more than that
+  in the future is refused until it is valid; a POST form's age is otherwise
+  bounded only by its policy's `expiration`. SigV2 is rejected, and so are
+  session tokens (there is no STS).
+- A POST form's signature covers only its policy, so its `x-amz-date` is
+  trusted for `s3:signatureAge` only when the policy binds it with an `eq`
+  condition (as AWS SDKs and `auth.SignPostPolicy` do). Under a
+  `starts-with` condition the holder could rewrite the time of day, so the
+  form counts as signed at the start of its credential's UTC day.
 - Requests without a signature are anonymous. They are allowed only by a bucket
   policy with `"Principal": "*"` or by a public canned ACL, and the admin API
   never allows them.
@@ -277,6 +284,16 @@ an untagged source, or `REPLACE` without tags, needs only `s3:GetObject` and
 `writeonly` policy) can therefore neither publish an object through an ACL
 nor plant tags that `s3:ExistingObjectTag` conditions rely on.
 
+Reading an object does not reveal its tags or lock state. GetObject and
+HeadObject send `x-amz-tagging-count` only when the caller is also allowed
+`s3:GetObjectTagging` (`s3:GetObjectVersionTagging` for a `versionId`),
+`x-amz-object-lock-mode` and `x-amz-object-lock-retain-until-date` only
+with `s3:GetObjectRetention`, and `x-amz-object-lock-legal-hold` only with
+`s3:GetObjectLegalHold`. Each is checked like the read itself, for the
+version being served; a caller who may only read the object (through a
+policy, or anonymously through a public object ACL) gets the object
+without these headers.
+
 When a decision depends on the object itself (`s3:ExistingObjectTag/*`
 conditions, or an object ACL for reads), the operation acts on exactly the
 version that was evaluated: reads open that version, and deletes and ACL,
@@ -483,7 +500,20 @@ nothing else, and protect them like the data directory.
   `admin:GetConfig` and changing it `admin:UpdateConfig` at service level;
   an administrator who can change backings can point a backing at any
   S3 service, so treat it like root. An endpoint that is this server
-  itself is refused. The remote buckets and containers of a backing are
+  itself is refused. The s3 backings' client and the self check never
+  connect to the addresses discovery refuses (cloud metadata services,
+  unspecified, multicast and broadcast addresses, checked on every
+  connection after DNS resolution), so without a proxy an endpoint cannot reach the host's
+  cloud role credentials. Such an endpoint is refused when it is
+  configured: an IP literal at configuration validation, and a name that
+  resolves there when the admin API changes the endpoint. Behind an HTTP
+  proxy (`HTTP_PROXY`, `HTTPS_PROXY`) the per-connection check sees only
+  the proxy's address, so the only check of the backing's own addresses
+  is that one: of the endpoint host, once, when the admin API changes it.
+  It does not cover the `<bucket>.<host>` names of virtual-hosted-style
+  requests or a name whose DNS answer changes later. If gos3 reaches S3
+  services through a proxy, make the proxy refuse cloud metadata
+  addresses. The remote buckets and containers of a backing are
   admin actions on `arn:gos3:admin:::backing/<name>`: `admin:ListRemoteBuckets`
   (browse the account's buckets, list containers), `admin:CreateRemoteBucket`,
   `admin:AdoptRemoteBucket` and `admin:ManageContainers`; releasing a native
@@ -498,12 +528,31 @@ Compressed objects (see [operations.md](operations.md#compression)) are
 not protected by compression alone: without object encryption, anyone who
 can read the data files can inflate them. The stored size of a compressed object depends on its content, so it
 can leak how well data that an attacker partly controls compresses together
-with a secret in the same object (the idea behind CRIME/BREACH). Stored sizes
-are only reported by the admin API's bucket usage and stats
-(`admin:GetBucket`, `admin:ListBuckets`, `admin:GetStats`), as totals per
-bucket; if your buckets mix untrusted input with secrets in single objects,
-keep compression off for them or do not grant those actions to the parties
-supplying the input.
+with a secret in the same object (the idea behind CRIME/BREACH): an attacker
+who can repeatedly write chosen bytes within 32 KiB of a secret in one object
+(DEFLATE's window) and see the stored size can recover the secret a few
+characters at a time. **Object encryption does not hide this**: compression
+happens before AES256 encryption, so the encrypted size follows the
+compressed size. The S3 API never reports stored sizes. These do:
+
+- the admin API's bucket usage and stats (`storedBytes` and
+  `storedVersionBytes` from `admin:GetBucket`, `admin:ListBuckets` and
+  `admin:GetStats`). They are totals, but a total changes by exactly as
+  much as the size of the object just written, and usage is recomputed
+  every 30 seconds, so a caller who writes a guess and reads the total
+  afterwards sees its stored size;
+- an fs data directory, as the size of each version's data file;
+- an [s3 backing](backings.md), to the operator of the remote service
+  and anyone who can list or read the backing's home or container: as the
+  size of the remote object holding the data, and in the metadata journal
+  and snapshots, which record every version's stored size unencrypted.
+
+If a bucket mixes untrusted input with secrets in single objects, keep
+compression off for it (and do not set `compression.mode` to `enforced`)
+unless none of the parties supplying the input can learn these sizes: do
+not grant them `admin:GetBucket`, `admin:ListBuckets` or `admin:GetStats`,
+and do not let them read the data directory or the remote of an s3
+backing.
 
 Only one gos3 process can use a data directory at a time: every backend,
 including the memory and s3 backends with a data path, takes an exclusive lock on
@@ -630,8 +679,12 @@ of discarding them. See [operations.md](operations.md#the-data-directory).
   URL can have their body replaced by anyone on the path, and a captured
   request can be replayed within the 15-minute clock skew (there is no
   replay cache). The admin API therefore refuses unsigned bodies (see
-  [admin-api.md](admin-api.md#authentication--authorization)). Without TLS the
-  data and the responses (including secret keys returned by the admin API
+  [admin-api.md](admin-api.md#authentication--authorization)). A
+  `Content-MD5` header the client includes in the signed headers still
+  protects an unsigned S3 body: it is verified on PutObject, UploadPart,
+  CompleteMultipartUpload (whose body lists the parts to join),
+  DeleteObjects and the bucket and object configuration writes. Without TLS
+  the data and the responses (including secret keys returned by the admin API
   when keys are created) also travel in clear text.
 - With `server.tls_cert` / `tls_key`, gos3 accepts TLS 1.2 or later and serves
   HTTP/2.
@@ -1151,8 +1204,10 @@ UI server bundle (`web/.output/server`).
 
 The nested DigestAlgorithm signature forgery in `node-forge`
 (GHSA-86w9-cpqp-85rv / GHSA-2g46-22mc-6gwp) is fixed in 1.4.1 and later.
-Version 1.4.3 is pinned in `web/pnpm-workspace.yaml` to also fix HTTP
-header ReDoS, TLS client crashes, and small-order Ed25519 key verification.
+Version 1.4.4 is pinned in `web/pnpm-workspace.yaml` to also fix HTTP
+header ReDoS, TLS client crashes, small-order Ed25519 key verification, and
+multi-prime RSA private keys being read as two-prime keys
+(GHSA-w73w-hhm4-q25p).
 The older advisory may still list no patched release. See the [upstream release notes](https://github.com/digitalbazaar/forge/blob/v1.4.1/CHANGELOG.md).
 
 ## Reporting vulnerabilities

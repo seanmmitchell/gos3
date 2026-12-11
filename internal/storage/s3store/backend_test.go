@@ -507,6 +507,10 @@ func TestRecoveryDeletesOnlyTaggedBlobs(t *testing.T) {
 	if err := aux.PutStaged(ctx, "up1-00001-AbC_d", strings.NewReader("staged"), 6); err != nil {
 		t.Fatal(err)
 	}
+	// The completed uploads' part blobs are only queued for the background
+	// deleter. Until it runs they are tagged and unreferenced, so the
+	// pass below (an hour later) would delete them too.
+	waitFor(t, "part blobs deleted", func() bool { b.flushDeletes(); return len(v.list("p/parts/")) == 0 })
 	dataBlobs := v.list("p/data/")
 	if len(dataBlobs) != 3 {
 		t.Fatalf("data blobs = %v", dataBlobs)

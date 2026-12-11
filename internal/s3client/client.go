@@ -60,6 +60,7 @@ import (
 	"time"
 
 	"github.com/seanmmitchell/gos3/internal/auth"
+	"github.com/seanmmitchell/gos3/internal/netguard"
 )
 
 // Config configures a Client.
@@ -74,7 +75,9 @@ type Config struct {
 	// buckets created since 2020).
 	PathStyle bool
 	// HTTPClient sends the requests (default: a client with sensible
-	// timeouts for connection setup; transfers are bounded by contexts).
+	// timeouts for connection setup that never connects to a cloud
+	// metadata, unspecified, multicast or broadcast address, see
+	// netguard; transfers are bounded by contexts).
 	HTTPClient *http.Client
 	// MaxAttempts bounds how often a request is sent when it fails
 	// transiently (default 4).
@@ -142,7 +145,10 @@ func defaultHTTPClient() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = 64
 	t.ResponseHeaderTimeout = 2 * time.Minute
-	t.DialContext = (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	// The endpoint is chosen by an administrator: never let it reach the
+	// host's cloud metadata service (and its role credentials) or the
+	// other addresses netguard refuses, also after DNS resolution.
+	t.DialContext = netguard.DialContext(&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second})
 	return &http.Client{
 		Transport: t,
 		// S3 never redirects a correctly addressed request; following a
@@ -378,7 +384,7 @@ func (c *Client) retryable(req request, err error) bool {
 		return false
 	}
 	if e.Err != nil {
-		return req.retryTransport
+		return req.retryTransport && !errors.Is(e.Err, netguard.ErrBlockedAddress)
 	}
 	switch e.StatusCode {
 	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:

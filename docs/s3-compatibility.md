@@ -17,7 +17,7 @@ supported, operation by operation, and where gos3 differs from AWS.
 | Signature Version 4, `Authorization` header | ✅ | Payload as hex SHA-256 or `UNSIGNED-PAYLOAD`. Allowed clock skew is 15 minutes. Signature comparison is constant-time. `SignedHeaders` listing a header twice is rejected (`AuthorizationHeaderMalformed`, or `AuthorizationQueryParametersError` for presigned URLs). `SignatureDoesNotMatch` echoes at most 16 KiB of `StringToSign` and `CanonicalRequest`. In the echoed `CanonicalRequest`, the values of signed headers other than `host`, `content-*`, `x-amz-*`, `range`, `date` and `expect` are replaced by `<redacted>`, so a signed `Cookie`, `Authorization` or proxy-added header is never sent back; the signature itself is computed over the real values. A signed `Expect: 100-continue` header also verifies over HTTP/2 (Go's HTTP/2 server removes that header before gos3 sees it). |
 | SigV4 streaming (`aws-chunked`) | ✅ | `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`, `…-PAYLOAD-TRAILER` and `STREAMING-UNSIGNED-PAYLOAD-TRAILER` (the default of current AWS SDKs). Trailing checksums are verified. AWS's 8 KiB minimum chunk size is not enforced. |
 | Presigned URLs (SigV4 query) | ✅ | `X-Amz-Expires` up to 7 days. Other `x-amz-*` query parameters are covered by the signature and treated as the corresponding request headers, as the AWS SDK for JavaScript v3 presigner produces them (for example `x-amz-copy-source`, `x-amz-meta-*`, `x-amz-tagging`, `x-amz-acl`, `x-amz-storage-class` and `x-amz-object-lock-*`); a header actually sent takes precedence. Unlike AWS, the checksum value parameters (`x-amz-checksum-crc32`, `-crc32c`, `-crc64nvme`, `-sha1`, `-sha256`) and `x-amz-sdk-checksum-algorithm` are ignored, because presigners compute them over an empty body when the URL is created; `x-amz-checksum-algorithm`, `x-amz-checksum-type` and `x-amz-checksum-mode` are honoured like the other parameters. Parameter values containing control characters get `400 InvalidArgument`. |
-| Browser POST uploads (POST policy) | ✅ | V4 form fields, every policy condition including `content-length-range`, `${filename}`, `success_action_redirect` / `success_action_status`. An anonymous form without a POST policy is only redirected to the server's own origin (other targets get the `success_action_status` response). Form fields must be valid HTTP header names and values (`InvalidArgument`). |
+| Browser POST uploads (POST policy) | ✅ | V4 form fields, every policy condition including `content-length-range`, `${filename}`, `success_action_redirect` / `success_action_status`. An anonymous form without a POST policy is only redirected to the server's own origin (other targets get the `success_action_status` response). Form fields must be valid HTTP header names and values (`InvalidArgument`). Unlike AWS, a form whose `x-amz-date` is more than 15 minutes in the future is refused (`403 AccessDenied`, "Request is not valid yet"), as a presigned URL would be. |
 | Anonymous access | ✅ | Allowed only by a bucket policy with `"Principal": "*"` or by a public canned ACL. |
 | Region in the credential scope | ✅ | Any region is accepted unless `auth.strict_region` is set. Use `us-east-1` (or `server.region`). |
 | Signature Version 2 | ❌ | Rejected with `AccessDenied` and a message saying so. AWS CLI **v1** presigns with SigV2 unless configured otherwise; see the [README](../README.md#aws-cli). |
@@ -104,7 +104,7 @@ web UI (see [backings.md](backings.md#choosing-the-backing-of-a-bucket)).
 | Operation | Status | Notes |
 |---|---|---|
 | PutObject | ✅ | `Content-MD5`, `x-amz-checksum-*` (header or trailer), user metadata (≤ 2 KiB), `x-amz-tagging`, canned `x-amz-acl`, storage class (recorded only), object lock headers, `x-amz-website-redirect-location`, standard content headers. Conditional writes: `If-None-Match: *` and `If-Match: <etag>`, checked atomically. Size limit `server.max_object_size` (5 GiB). An ACL needs `s3:PutObjectAcl` and tags need `s3:PutObjectTagging` in addition to `s3:PutObject` (see [Authorization](#authorization)). |
-| GetObject | ✅ | `Range` (single range), `partNumber`, conditional headers (`If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` with a strong ETag or the exact `Last-Modified`; a mismatch serves the whole object with 200), `response-*` overrides (signed requests only), `versionId`, `x-amz-checksum-mode: ENABLED`. `partNumber=1` on a single-part object returns 206 with `Content-Range`; an empty part returns an empty 200. Responses carry `X-Content-Type-Options: nosniff` and, except for PDFs, `Content-Security-Policy: sandbox`; PDFs are always sent with `Content-Disposition: attachment` (see [security.md](security.md#object-responses)). |
+| GetObject | ✅ | `Range` (single range), `partNumber`, conditional headers (`If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` with a strong ETag or the exact `Last-Modified`; a mismatch serves the whole object with 200), `response-*` overrides (signed requests only), `versionId`, `x-amz-checksum-mode: ENABLED`. `partNumber=1` on a single-part object returns 206 with `Content-Range`; an empty part returns an empty 200. Responses carry `X-Content-Type-Options: nosniff` and, except for PDFs, `Content-Security-Policy: sandbox`; PDFs are always sent with `Content-Disposition: attachment` (see [security.md](security.md#object-responses)). `x-amz-tagging-count`, `x-amz-object-lock-mode` / `-retain-until-date` and `x-amz-object-lock-legal-hold` are sent only to callers allowed to read the tags, retention or legal hold (see [Authorization](#authorization)). |
 | HeadObject | ✅ | Same as GetObject without a body. |
 | DeleteObject | ✅ | Versioning semantics (delete markers), `x-amz-bypass-governance-retention`, `If-Match`. The `If-Match` and object lock checks are atomic with the delete. |
 | DeleteObjects | ✅ | Up to 1000 keys (`MalformedXML` beyond, as AWS), `Quiet` mode, per-key `ETag` condition, object lock checks. As on AWS, `Content-MD5` or an `x-amz-checksum-*` header (or trailer) is required (`InvalidRequest` without; the AWS SDKs, CLI, minio-go and the web UI send one). A `Key`, `VersionId` or `ETag` over 1024 bytes fails the whole request (`KeyTooLongError` / `InvalidArgument`). Large results are streamed (no `Content-Length`); `Deleted` and `Error` entries come in request order. The body may be at most about 6.2 MiB and must arrive within 60 s (see [Limits](#limits)). |
@@ -126,7 +126,7 @@ web UI (see [backings.md](backings.md#choosing-the-backing-of-a-bucket)).
 | CreateMultipartUpload | ✅ | Metadata, tags, ACL, storage class, object lock and SSE headers carry over to the object. `x-amz-checksum-algorithm` and `x-amz-checksum-type` (COMPOSITE / FULL_OBJECT). An ACL or tags need `s3:PutObjectAcl` / `s3:PutObjectTagging`. |
 | UploadPart | ✅ | Part numbers 1–10000, parts up to 5 GiB, checksum validation. |
 | UploadPartCopy | ✅ | `x-amz-copy-source-range`, versioned sources, copy-source conditions. |
-| CompleteMultipartUpload | ✅ | Every part except the last must be at least 5 MiB. Multipart ETag `md5(part md5s)-N`. Composite or full-object checksums. `If-None-Match` / `If-Match`. Total size up to 5 TiB. Slow completions send whitespace keep-alives, as AWS does. A list of more than 10000 parts gets the error of its first invalid part number (`InvalidArgument`, or `InvalidPartOrder`) without the rest being read; the body may be at most about 2.4 MiB. |
+| CompleteMultipartUpload | ✅ | Every part except the last must be at least 5 MiB. Multipart ETag `md5(part md5s)-N`. Composite or full-object checksums. `If-None-Match` / `If-Match`. Total size up to 5 TiB. `Content-MD5` is verified against the request body (`InvalidDigest` / `BadDigest`, and nothing is completed); the `x-amz-checksum-*` headers give the completed object's checksum, not the body's. Slow completions send whitespace keep-alives, as AWS does. A list of more than 10000 parts gets the error of its first invalid part number (`InvalidArgument`, or `InvalidPartOrder`) without the rest being read; the body may be at most about 2.4 MiB. |
 | AbortMultipartUpload | ✅ | |
 | ListParts | ✅ | `max-parts`, `part-number-marker`, per-part checksums. |
 
@@ -190,8 +190,10 @@ ListObjectsV2, ListParts and GetObjectAttributes.
   - `s3:signatureversion`: `AWS4-HMAC-SHA256` for every signed request.
   - `s3:signatureAge`: milliseconds since the request was signed
     (`X-Amz-Date`, or `Date` when a header-signed request has no
-    `X-Amz-Date`; for PostObject the form's `x-amz-date`), so AWS's "deny
-    presigned URLs older than N ms" policy works.
+    `X-Amz-Date`; for PostObject the form's `x-amz-date` when the policy
+    binds it with an `eq` condition, otherwise the start of that date's UTC
+    day, because the holder of a form could rewrite a `starts-with` date),
+    so AWS's "deny presigned URLs older than N ms" policy works.
   - `s3:x-amz-content-sha256`: the signed payload mode (a hex digest,
     `UNSIGNED-PAYLOAD` or a `STREAMING-…` value); absent for presigned URLs
     with an unsigned payload and for anonymous requests.
@@ -279,6 +281,14 @@ ListObjectsV2, ListParts and GetObjectAttributes.
   `s3:PutObjectTagging` on the destination, evaluated with the copied tags
   as `s3:RequestObjectTag/<key>` keys. Untagged sources, and `REPLACE`
   without tags, need only `s3:GetObject` plus `s3:PutObject`.
+- GetObject and HeadObject (including ranged and `partNumber` reads)
+  report an object's tag count (`x-amz-tagging-count`) only to a caller
+  also allowed `s3:GetObjectTagging` (`s3:GetObjectVersionTagging` when a
+  `versionId` is given), its retention (`x-amz-object-lock-mode` and
+  `x-amz-object-lock-retain-until-date`) only with `s3:GetObjectRetention`,
+  and its legal hold (`x-amz-object-lock-legal-hold`) only with
+  `s3:GetObjectLegalHold`, as on AWS. Reading the object through
+  `s3:GetObject` or an object ACL alone omits these headers.
 - **Principals** in bucket policies: `"*"`, `AWS` (user names, access key
   IDs and the account principal) and `CanonicalUser` (matched like `AWS`).
   `Service` and `Federated` principals are accepted and stored but match no gos3
