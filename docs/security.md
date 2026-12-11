@@ -528,12 +528,31 @@ Compressed objects (see [operations.md](operations.md#compression)) are
 not protected by compression alone: without object encryption, anyone who
 can read the data files can inflate them. The stored size of a compressed object depends on its content, so it
 can leak how well data that an attacker partly controls compresses together
-with a secret in the same object (the idea behind CRIME/BREACH). Stored sizes
-are only reported by the admin API's bucket usage and stats
-(`admin:GetBucket`, `admin:ListBuckets`, `admin:GetStats`), as totals per
-bucket; if your buckets mix untrusted input with secrets in single objects,
-keep compression off for them or do not grant those actions to the parties
-supplying the input.
+with a secret in the same object (the idea behind CRIME/BREACH): an attacker
+who can repeatedly write chosen bytes within 32 KiB of a secret in one object
+(DEFLATE's window) and see the stored size can recover the secret a few
+characters at a time. **Object encryption does not hide this**: compression
+happens before AES256 encryption, so the encrypted size follows the
+compressed size. The S3 API never reports stored sizes. These do:
+
+- the admin API's bucket usage and stats (`storedBytes` and
+  `storedVersionBytes` from `admin:GetBucket`, `admin:ListBuckets` and
+  `admin:GetStats`). They are totals, but a total changes by exactly as
+  much as the size of the object just written, and usage is recomputed
+  every 30 seconds, so a caller who writes a guess and reads the total
+  afterwards sees its stored size;
+- an fs data directory, as the size of each version's data file;
+- an [s3 backing](backings.md), to the operator of the remote service
+  and anyone who can list or read the backing's home or container: as the
+  size of the remote object holding the data, and in the metadata journal
+  and snapshots, which record every version's stored size unencrypted.
+
+If a bucket mixes untrusted input with secrets in single objects, keep
+compression off for it (and do not set `compression.mode` to `enforced`)
+unless none of the parties supplying the input can learn these sizes: do
+not grant them `admin:GetBucket`, `admin:ListBuckets` or `admin:GetStats`,
+and do not let them read the data directory or the remote of an s3
+backing.
 
 Only one gos3 process can use a data directory at a time: every backend,
 including the memory and s3 backends with a data path, takes an exclusive lock on
