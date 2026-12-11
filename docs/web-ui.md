@@ -543,7 +543,8 @@ build anyway), and the Node server logs a warning when `NUXT_PUBLIC_SERVERS`
 holds one at runtime. `web/public/servers.json` is git-ignored.
 
 When presets are configured through `NUXT_PUBLIC_SERVERS`, and always for
-`servers.json`, the Node server answers `421 Misdirected Request` unless the
+`servers.json` (with or without a trailing slash or query), the Node server
+answers `421 Misdirected Request` unless the
 `Host` (and any `X-Forwarded-Host` / `Forwarded: host=`) is an IP address,
 `localhost`, a name that cannot exist in public DNS (a single label, or
 `.local`, `.localhost`, `.internal`, `.home.arpa`, `.localdomain`, `.lan`,

@@ -1104,7 +1104,9 @@ then cannot verify it.
   `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, `nosniff`) plus a restrictive
   `Permissions-Policy`. Its `servers.json` is served by a route behind the
-  Host check, not as a static file. When presets are configured
+  Host check, not as a static file. The route repeats the check, so it also
+  covers the other paths the router sends there (`/servers.json/`,
+  `/servers.json/?x=1`). When presets are configured
   (`NUXT_PUBLIC_SERVERS`), and always for `servers.json`, it answers `421`
   to a `Host` a DNS-rebinding
   site could use (anything but IP addresses, `localhost`, names that cannot

@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Info, Peer } from '~/types/admin'
 import { beaconCandidateUrls } from '~~/server/utils/discovery/beacon'
-import { hasConfiguredPresets, isConsoleHost, isPrivateName, rejectForeignRequest, requestHosts } from '~~/server/utils/discovery/http'
+import { hasConfiguredPresets, isConsoleHost, isPresetsFilePath, isPrivateName, rejectForeignRequest, requestHosts } from '~~/server/utils/discovery/http'
 import { MAX_BEACON_CANDIDATES_PER_SOURCE, queryBeacon, verifyCandidates, type Candidate } from '~~/server/utils/discovery/local'
 import { MDNS_MAX_PER_SOURCE, parseMdnsRecords, type MdnsRecord } from '~~/server/utils/discovery/mdns'
 import { blockedUrlHost, isBlockedAddress } from '~~/server/utils/discovery/netguard'
@@ -357,6 +357,36 @@ describe('console Host check (presets) and the icon API', () => {
     const file = ev('/servers.json', { host: 'attacker.example' })
     mw(file)
     expect(file.status).toBe(421)
+  })
+
+  it('refuses every path the router sends to servers.json (GHSA-xpfj-rj87-56gw)', async () => {
+    const mw = await middleware('00-allowed-hosts', '')
+    // the router ignores the query and strips one trailing slash
+    for (const path of ['/servers.json', '/servers.json/', '/servers.json/?x=1', '/servers.json?x=1', '/servers.json#a', '/ui/servers.json/']) {
+      const e = ev(path, { host: 'attacker.example' })
+      expect(mw(e), path).toMatch(/GOS3_UI_ALLOWED_HOSTS/)
+      expect(e.status, path).toBe(421)
+    }
+    for (const path of ['/servers.jsonx', '/servers.json/x', '/servers/x']) {
+      expect(isPresetsFilePath(path), path).toBe(false)
+    }
+    expect(mw(ev('/servers.json/', { host: 'localhost:3000' }))).toBeUndefined()
+  })
+
+  it('repeats the Host check in the servers.json route', async () => {
+    vi.stubGlobal('defineEventHandler', (h: unknown) => h)
+    vi.stubGlobal('getRequestHeader', (e: Ev, n: string) => e.headers[n])
+    vi.stubGlobal('setResponseStatus', (e: Ev, s: number) => {
+      e.status = s
+    })
+    vi.stubGlobal('setResponseHeader', () => {})
+    vi.stubGlobal('useRuntimeConfig', () => ({ presetsFile: '{"servers":[{"accessKeyId":"AKIA"}]}', public: { servers: '' } }))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const route = (await import('~~/server/routes/servers.json.get.ts')).default as unknown as (e: Ev) => unknown
+    const bad = ev('/servers.json/', { host: 'attacker.example' })
+    expect(route(bad)).not.toContain('AKIA')
+    expect(bad.status).toBe(421)
+    expect(route(ev('/servers.json', { host: '10.0.0.20:3000' }))).toContain('AKIA')
   })
 
   it('refuses the @nuxt/icon server endpoint', async () => {
