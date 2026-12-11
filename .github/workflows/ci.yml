@@ -204,7 +204,7 @@ jobs:
           make build-go
       - name: Install Playwright browsers
         working-directory: web
-        run: pnpm exec playwright install --with-deps chromium chrome firefox webkit
+        run: pnpm exec playwright install --with-deps chromium firefox webkit chrome
       - name: Mocked UI tests
         working-directory: web
         run: pnpm test:e2e

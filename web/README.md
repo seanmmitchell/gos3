@@ -84,7 +84,7 @@ under `/_gos3/ui/` and mocks `GET /_gos3/info`.
 
 The browser compatibility suite runs the embedded smoke and server-management specs
 against the same mock server. From `web/`, install the browsers with
-`pnpm exec playwright install --with-deps chrome firefox webkit`, then run
+`pnpm exec playwright install --with-deps firefox webkit chrome`, then run
 `pnpm test:e2e:browsers`. Append `--project=iphone-safari` (or another project
 below) to run a single profile. CI runs all seven against the web job's embedded build.
 
