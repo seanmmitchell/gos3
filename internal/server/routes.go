@@ -149,6 +149,8 @@ func (s *Server) serveSystem(w http.ResponseWriter, r *http.Request, st *config.
 
 // serveInfo answers GET /_gos3/info: public unless publicInfo is off, then
 // any authenticated identity. CORS is "*" so any UI origin can read it.
+// With a public URL set, callers without a valid signature see only that
+// URL in endpoints.all (see anonymousInfo).
 func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request, st *config.Settings) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")
@@ -170,7 +172,25 @@ func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request, st *config.Se
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, s.Info())
+	info := s.infoForSettings(st)
+	if st.PublicInfo && st.PublicURL != "" && !s.signedIn(r) {
+		info = anonymousInfo(info, st.PublicURL)
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// signedIn reports whether r carries a valid signature of a non-anonymous
+// identity. Unlike authenticate it writes nothing: a missing or invalid
+// signature just means the caller is anonymous.
+func (s *Server) signedIn(r *http.Request) bool {
+	res, err := s.verifier.Authenticate(r)
+	if err != nil {
+		return false
+	}
+	if res.Body != nil {
+		_ = res.Body.Close()
+	}
+	return !res.Identity.IsAnonymous
 }
 
 // serveReady answers GET /_gos3/ready: 200 when the backend answered

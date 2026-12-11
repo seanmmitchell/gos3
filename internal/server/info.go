@@ -17,6 +17,10 @@ import (
 // interface enumeration behind Endpoints.All is cached for 30 s.
 func (s *Server) Info() discovery.Info {
 	st := s.settings.Get()
+	return s.infoForSettings(&st)
+}
+
+func (s *Server) infoForSettings(st *config.Settings) discovery.Info {
 	all := s.advertisedURLs(st.PublicURL)
 	base := s.URL()
 	if len(all) > 0 {
@@ -54,6 +58,24 @@ func (s *Server) Info() discovery.Info {
 		Features:   features,
 		StartedAt:  s.startedAt,
 	}
+}
+
+// anonymousInfo returns info as GET /_gos3/info shows it to a caller
+// without a valid signature. With a public URL set, Endpoints.All holds only
+// that URL: on a wildcard listener it would otherwise list every interface
+// address of the host (LAN, container bridges, VPNs) to anyone who can reach
+// the port. Without a public URL the interface addresses are how the server
+// is reached and stay listed. Discovery announcements, the admin API and the
+// self-detection of backings keep using the full Info.
+func anonymousInfo(info discovery.Info, publicURL string) discovery.Info {
+	pub, err := discovery.NormalizeBaseURL(publicURL)
+	if err != nil {
+		// The full document may have used a listener address as its base.
+		info.Endpoints = discovery.Endpoints{}
+		return info
+	}
+	info.Endpoints.All = []string{pub}
+	return info
 }
 
 // advertisedURLs returns discovery.SelfAdvertisedURLs for the bound (or
