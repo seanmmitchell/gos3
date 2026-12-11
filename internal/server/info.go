@@ -17,6 +17,10 @@ import (
 // interface enumeration behind Endpoints.All is cached for 30 s.
 func (s *Server) Info() discovery.Info {
 	st := s.settings.Get()
+	return s.infoForSettings(&st)
+}
+
+func (s *Server) infoForSettings(st *config.Settings) discovery.Info {
 	all := s.advertisedURLs(st.PublicURL)
 	base := s.URL()
 	if len(all) > 0 {
@@ -66,6 +70,8 @@ func (s *Server) Info() discovery.Info {
 func anonymousInfo(info discovery.Info, publicURL string) discovery.Info {
 	pub, err := discovery.NormalizeBaseURL(publicURL)
 	if err != nil {
+		// The full document may have used a listener address as its base.
+		info.Endpoints = discovery.Endpoints{}
 		return info
 	}
 	info.Endpoints.All = []string{pub}

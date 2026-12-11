@@ -37,7 +37,8 @@ var ErrInvalidURL = errors.New("discovery: invalid base URL")
 //
 // The result is a fixed point: normalising it again returns it unchanged.
 //
-// The port is kept as given; no default port is added.
+// Ports of up to five digits are kept as given. Longer zero-padded ports
+// accepted by settings validation are shortened to their significant digits.
 func NormalizeBaseURL(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" || len(s) > maxURLLen {
@@ -60,6 +61,9 @@ func NormalizeBaseURL(raw string) (string, error) {
 	}
 	port := u.Port()
 	if port != "" {
+		if len(port) > 5 {
+			port = strings.TrimLeft(port, "0")
+		}
 		if _, err := parsePort(port); err != nil {
 			return "", fmt.Errorf("%w: invalid port in %q", ErrInvalidURL, clip(raw, 64))
 		}

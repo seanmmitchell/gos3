@@ -171,11 +171,9 @@ func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request, st *config.Se
 		if _, ok := s.authenticate(w, r); !ok {
 			return
 		}
-		writeJSON(w, http.StatusOK, s.Info())
-		return
 	}
-	info := s.Info()
-	if st.PublicURL != "" && !s.signedIn(r) {
+	info := s.infoForSettings(st)
+	if st.PublicInfo && st.PublicURL != "" && !s.signedIn(r) {
 		info = anonymousInfo(info, st.PublicURL)
 	}
 	writeJSON(w, http.StatusOK, info)
