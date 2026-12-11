@@ -21,8 +21,10 @@ Kubernetes: liveness on `/_gos3/health`, readiness on `/_gos3/ready` (see
 needs a signed request with `admin:GetStats` (the built-in `diagnostics` policy
 grants it; anonymous requests get 401, insufficient permissions 403). Because
 Prometheus cannot sign SigV4 requests, usually you set `metrics.public: true`
-and restrict network access to the endpoint. `metrics.enabled: false` turns the
-endpoint off (404).
+and restrict network access to the endpoint. Scrapes share the cached
+readiness listing for the bucket count, so even anonymous scrapes cause at
+most one backend listing per 2 s. `metrics.enabled: false` turns the endpoint
+off (404).
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
@@ -33,7 +35,7 @@ endpoint off (404).
 | `gos3_inflight_requests` | gauge | | Requests being served. |
 | `gos3_uptime_seconds` | gauge | | Seconds since start. |
 | `gos3_start_time_seconds` | gauge | | Start time (Unix seconds). |
-| `gos3_buckets` | gauge | | Number of buckets. |
+| `gos3_buckets` | gauge | | Number of buckets, from the readiness check's cached listing (up to 2 s old; absent while that listing fails). |
 | `gos3_discovery_peers` | gauge | | Discovered peers (only while discovery is enabled). |
 
 `op` is the S3 operation name (`GetObject`, `PutObject`,
@@ -523,6 +525,13 @@ code and documentation one core compresses about 280 MB/s at level 1 (to
 and reads back about 330 MB/s; each request uses one core. It pays off for text, logs, CSV/JSON, source code,
 uncompressed images and backups of such data; it does nothing for media and
 archives, which the default skip list leaves alone.
+
+The stored size of a compressed object depends on its content, also when the
+object is encrypted. It shows in the admin API's usage totals, in the data
+directory, and on an s3 backing to the remote service (as object sizes and in
+the metadata journal). Keep compression off for buckets that mix untrusted
+input with secrets in single objects; see
+[security.md](security.md#s3-backings).
 
 ## Graceful shutdown and restarts
 

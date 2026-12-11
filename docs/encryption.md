@@ -26,7 +26,10 @@ its index and a final-chunk flag, so reordered, truncated or extended data
 fails authentication. HKDF-SHA256 derives a separate key for each immutable
 data file from a random bucket master key, so every stream has its own key
 and swapping objects' ciphertext fails authentication. Compression happens
-before encryption; range reads decrypt only the chunks they need. Upload
+before encryption, so the size of an encrypted compressed object still
+reflects how well its content compresses
+([security.md](security.md#s3-backings) explains when that matters);
+range reads decrypt only the chunks they need. Upload
 staging and multipart parts are encrypted too, on fs and on
 [s3 backings](backings.md). The memory backend records AES256 for SSE
 responses and replication but keeps its in-process data as is.

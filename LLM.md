@@ -74,7 +74,7 @@ make compat                     # boto3 / AWS CLI against a real binary (needs P
 node .agents/scripts/check-agent-docs.mjs
 ```
 
-- Go 1.26.11 or newer (`go.mod`), Node.js 22 with corepack (pnpm), optionally Docker and
+- Go 1.27.5 or newer (`go.mod`), Node.js 22 with corepack (pnpm), optionally Docker and
   Python 3.
 - The restic tests skip without a `restic` binary; CI installs a pinned one.
 - Report a suite you could not run as unavailable, with the reason.

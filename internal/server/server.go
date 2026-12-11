@@ -74,7 +74,6 @@ const (
 	maxHeaderBytes    = 1 << 20
 	readyTimeout      = 5 * time.Second
 	readyCacheTTL     = 2 * time.Second
-	metricsTimeout    = 5 * time.Second
 	urlCacheTTL       = 30 * time.Second
 )
 
@@ -163,9 +162,11 @@ type Server struct {
 	urlExpires time.Time
 	urls       []string
 
-	readyMu sync.Mutex // serializes backendReady
-	readyAt time.Time  // when backendReady last checked (zero: never)
-	readyOK bool
+	readyMu      sync.Mutex // serializes backendState
+	readyAt      time.Time  // when backendState last checked (zero: never)
+	readyOK      bool
+	readyBuckets int  // buckets the last check listed
+	readyListed  bool // the last check's listing succeeded
 
 	closeOnce sync.Once
 	closeErr  error

@@ -343,8 +343,10 @@ features of a bucket ([encryption.md](encryption.md)):
 - Bucket names `.` and `..` (and names with `/`, `\` or control characters)
   are refused before any request is sent, for the same reason.
 - The Markdown preview renders in linear time and nests block quotes at
-  most 16 levels deep (deeper `>` markers stay text); if rendering fails,
-  the raw text is shown.
+  most 16 levels deep (deeper `>` markers stay text). Tables have at most
+  128 columns (a wider table stays text), and a document shows at most
+  50,000 table body cells: later rows are left out with a "Table truncated"
+  note. If rendering fails, the raw text is shown.
 - Copy, move and rename refuse a destination inside the source folder, and
   ask before overwriting existing objects at the destination.
 - Uploads (including folder uploads and drag-and-drop) also ask before
@@ -400,7 +402,14 @@ where `kind` is `gos3` or `s3`.
   the secret of a remembered connection turns "remember" off).
 - Several open tabs share connection changes (added, edited and removed
   connections and remembered secrets). The active server and secrets kept
-  only for the session stay per tab.
+  only for the session stay per tab. A secret kept for the session is used
+  only with the access key and endpoint it was entered for, and with the
+  same fallback relay or none: when another tab or a changed preset gives
+  the connection another access key, endpoint or relay, the console asks
+  for the secret again, also after a reload. A connection that only loses
+  its relay keeps the secret, since its requests then go straight to the
+  endpoint the secret was entered for (the tab that applies such a preset
+  change still asks again).
 - Downloads and share links are presigned URLs (up to 7 days).
 - Keys entered on the sign-in page ("Connect to a server") are checked
   against the endpoint you typed and stored only with that endpoint: on a
@@ -536,7 +545,8 @@ build anyway), and the Node server logs a warning when `NUXT_PUBLIC_SERVERS`
 holds one at runtime. `web/public/servers.json` is git-ignored.
 
 When presets are configured through `NUXT_PUBLIC_SERVERS`, and always for
-`servers.json`, the Node server answers `421 Misdirected Request` unless the
+`servers.json` (with or without a trailing slash or query), the Node server
+answers `421 Misdirected Request` unless the
 `Host` (and any `X-Forwarded-Host` / `Forwarded: host=`) is an IP address,
 `localhost`, a name that cannot exist in public DNS (a single label, or
 `.local`, `.localhost`, `.internal`, `.home.arpa`, `.localdomain`, `.lan`,

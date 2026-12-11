@@ -95,7 +95,7 @@ package s3
 //	s.objectMetaFromHeaders(r.Header) -> storage.ObjectMeta (validated; see doc)
 //	requireObjectLock(meta, bucketInfo)   InvalidRequest if lock wanted but not enabled
 //	checkSSECHeaders(h)                   NotImplemented for SSE-C (also copy-source)
-//	writeObjectHeaders(w, info, versioned, checksumModeEnabled(r.Header))
+//	writeObjectHeaders(w, info, versioned, checksumModeEnabled(r.Header), access)
 //
 // # Conditions, ranges, copy sources (conditional.go)
 //

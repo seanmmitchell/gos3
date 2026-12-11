@@ -12,6 +12,14 @@ export const PREVIEW_MEDIA_MAX_BYTES = 50 * 1024 * 1024
 export const PREVIEW_TEXT_MAX_BYTES = 256 * 1024
 /** Deepest block quote nesting renderMarkdown renders as <blockquote>. */
 export const MARKDOWN_MAX_QUOTE_DEPTH = 16
+/** Widest GFM table renderMarkdown renders; a wider header row stays text. */
+export const MARKDOWN_MAX_TABLE_COLS = 128
+/**
+ * Table body cells renderMarkdown renders per document. Body rows are padded
+ * to the header's width, so without a budget a short file of near-empty rows
+ * under a wide header expands into millions of cells.
+ */
+export const MARKDOWN_MAX_TABLE_CELLS = 50_000
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg'])
 const VIDEO_EXT = new Set(['mp4', 'webm', 'ogv', 'mov', 'm4v'])
@@ -142,7 +150,8 @@ function tableRow(tag: 'th' | 'td', cells: string[], aligns: CellAlign[]): strin
   // Rows are padded or cut to the header's width, as in GFM.
   return `<tr>${aligns.map((a, i) => {
     const style = a ? ` style="text-align:${a}"` : ''
-    return `<${tag}${style}>${inline(previewEscapeHtml(cells[i] ?? ''))}</${tag}>`
+    const text = cells[i]
+    return `<${tag}${style}>${text ? inline(previewEscapeHtml(text)) : ''}</${tag}>`
   }).join('')}</tr>`
 }
 
@@ -151,9 +160,16 @@ function tableRow(tag: 'th' | 'td', cells: string[], aligns: CellAlign[]): strin
  * spans and fenced blocks, block quotes, lists, GFM tables, horizontal rules,
  * links) to safe HTML. Block quotes nest at most MARKDOWN_MAX_QUOTE_DEPTH levels;
  * deeper quote markers are kept as text (a line of thousands of '>' would
- * otherwise recurse once per marker and overflow the stack).
+ * otherwise recurse once per marker and overflow the stack). Tables have at
+ * most MARKDOWN_MAX_TABLE_COLS columns, and the document renders at most
+ * MARKDOWN_MAX_TABLE_CELLS body cells: further rows are dropped with a note.
  */
-export function renderMarkdown(src: string, depth = 0): string {
+export function renderMarkdown(src: string): string {
+  return renderBlocks(src, 0, { cells: MARKDOWN_MAX_TABLE_CELLS })
+}
+
+/** budget.cells is shared with nested block quotes, so it bounds the whole document. */
+function renderBlocks(src: string, depth: number, budget: { cells: number }): string {
   const lines = src.replace(/\r\n?/g, '\n').split('\n')
   const out: string[] = []
   let para: string[] = []
@@ -169,7 +185,7 @@ export function renderMarkdown(src: string, depth = 0): string {
     list = null
   }
   const flushQuote = () => {
-    if (quote.length) out.push(`<blockquote>${renderMarkdown(quote.join('\n'), depth + 1)}</blockquote>`)
+    if (quote.length) out.push(`<blockquote>${renderBlocks(quote.join('\n'), depth + 1, budget)}</blockquote>`)
     quote = []
   }
   const flushAll = () => {
@@ -212,18 +228,29 @@ export function renderMarkdown(src: string, depth = 0): string {
     // GFM table: a header row, then a delimiter row with as many cells; at
     // least one of them needs a '|' (so 'text' over '---' stays a rule).
     const aligns = i + 1 < lines.length ? tableDelimiter(lines[i + 1]!) : null
-    if (aligns && (line.includes('|') || lines[i + 1]!.includes('|')) && tableCells(line).length === aligns.length) {
+    if (
+      aligns && aligns.length <= MARKDOWN_MAX_TABLE_COLS
+      && (line.includes('|') || lines[i + 1]!.includes('|')) && tableCells(line).length === aligns.length
+    ) {
       flushAll()
       const head = tableRow('th', tableCells(line), aligns)
       const body: string[] = []
+      let dropped = 0
       i += 2
       // Body rows run until a blank line or the start of another block.
+      // Once the cell budget is spent, the rest of the rows are skipped.
       while (i < lines.length && lines[i]!.trim() && !/^\s*(>|#{1,6}\s|```|~~~)/.test(lines[i]!) && !HR.test(lines[i]!)) {
-        body.push(tableRow('td', tableCells(lines[i]!), aligns))
+        if (budget.cells >= aligns.length) {
+          budget.cells -= aligns.length
+          body.push(tableRow('td', tableCells(lines[i]!), aligns))
+        } else {
+          dropped++
+        }
         i++
       }
       i--
       out.push(`<table><thead>${head}</thead>${body.length ? `<tbody>${body.join('')}</tbody>` : ''}</table>`)
+      if (dropped) out.push(`<p><em>Table truncated: ${dropped} more ${dropped === 1 ? 'row' : 'rows'} not shown.</em></p>`)
       continue
     }
     if (HR.test(line)) {

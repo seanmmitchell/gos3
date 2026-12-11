@@ -960,8 +960,9 @@ func (s *Server) authorizeObjectPublication(ctx context.Context, r *http.Request
 // last at least 5 MiB, optional per-part checksums matching) are
 // concatenated into a new object version. The ETag is the multipart ETag
 // and the checksum the COMPOSITE or FULL_OBJECT combination of the part
-// checksums. Conditional completion (If-None-Match: *, If-Match) is
-// atomic. The concatenation runs with keep-alive (respondWithKeepAlive).
+// checksums. Content-MD5 is checked against the request body; the
+// x-amz-checksum-* headers describe the completed object. Conditional
+// completion (If-None-Match: *, If-Match) is atomic. The concatenation runs with keep-alive (respondWithKeepAlive).
 func (s *Server) handleCompleteMultipartUpload(w http.ResponseWriter, r *http.Request, rc *reqContext) error {
 	ctx := r.Context()
 	h := r.Header
@@ -976,7 +977,14 @@ func (s *Server) handleCompleteMultipartUpload(w http.ResponseWriter, r *http.Re
 	if n := rc.contentLength(); n > maxCompleteBodySize {
 		return s3err.ErrMaxMessageLengthExceeded
 	}
-	req, err := parseCompleteRequest(newXMLStream(r.Body, maxCompleteBodySize, maxCompleteElements), up.UploadID)
+	// The body is checked against Content-MD5 only (InvalidDigest /
+	// BadDigest, before anything is planned or written); the checksum
+	// headers describe the completed object (checkCompleteHeaders).
+	body, err := s.newPayloadReader(r, rc, payloadOptions{MaxSize: maxCompleteBodySize + 1, MD5Only: true})
+	if err != nil {
+		return err
+	}
+	req, err := parseCompleteRequest(newXMLStream(body, maxCompleteBodySize, maxCompleteElements), up.UploadID)
 	if err != nil {
 		if errors.Is(err, s3err.ErrMissingRequestBody) {
 			return s3err.ErrMalformedXML

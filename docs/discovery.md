@@ -131,7 +131,9 @@ from outside the local network anyway, or set `discovery.mdns: false` (or
   packet's source address, or, when the sender is this host, a loopback or
   local address. So an mDNS answer can only make the server probe the
   responder itself (like a beacon), never another host or a loopback port.
-- At most 256 instances per browse, 16 per sender. Candidate URL =
+- At most 256 instances per browse, 16 per sender, and likewise at most
+  256 host names with addresses per browse, 16 per sender (each with at
+  most 16 addresses). Candidate URL =
   `<scheme>://<ip>:<port>` (IPv4 preferred, then IPv6 with the interface
   zone for link-local addresses); an instance needs SRV, TXT and an
   accepted address.
@@ -283,11 +285,12 @@ verified record of an ID is kept while the peer still answers:
   when an unverified entry is verified its sighting addresses are replaced
   by the verified one.
 - When a server at a new address answers with the ID of a verified peer
-  (from the admin probe, a scan, a beacon or an mDNS sighting), nothing
-  changes yet: the peer's known addresses are re-probed first (at most 4;
-  not at all if one answered within the last 10 s). If one still answers
-  with the ID, the verified record (name, version, region, endpoints,
-  features, addresses, re-probe address) is kept and the claim is recorded:
+  (from the admin probe, a scan, a DNS SRV target, a beacon or an mDNS
+  sighting), nothing changes yet: the peer's known addresses are re-probed
+  first (at most 4; not at all if one answered within the last 10 s). If
+  one still answers with the ID, the verified record (name, version,
+  region, endpoints, features, addresses, re-probe address) is kept and the
+  claim is recorded:
   `error` reads `ID claimed by another address: <url> ...` for 10 minutes
   and a warning is logged. A claim whose document is identical to the
   verified one (the same server reached at another address) is ignored.
@@ -300,9 +303,10 @@ verified record of an ID is kept while the peer still answers:
   its only address.
 - Without a re-probe, a new address is accepted when the verified record
   itself advertises it (`endpoints.s3` or `endpoints.all`, e.g. the other
-  interfaces of a multi-homed server without a public URL), when it is a
-  configured seed, or
-  when it comes from a DNS SRV lookup of a configured domain.
+  interfaces of a multi-homed server without a public URL) or when it is a
+  configured seed (that exact URL). A DNS SRV target is not trusted this way:
+  SRV answers can be spoofed, and each accepted target would add an address
+  until the genuine ones were pushed out of the bounded list.
 - The table holds at most 1024 peers with at most 16 addresses each, so it
   (and `GET /_gos3/admin/v1/discovery`) stays a few MiB at most. Within it:
   - at most 256 unverified sightings, and at most 16 per sender address

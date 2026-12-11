@@ -15,7 +15,8 @@ import (
 
 // Browser limits (docs/discovery.md §2).
 const (
-	// mdnsMaxPerSource bounds the service instances taken from one sender.
+	// mdnsMaxPerSource bounds the service instances, and separately the host
+	// names with addresses, taken from one sender.
 	mdnsMaxPerSource = 16
 	// mdnsMaxHostAddrs bounds the addresses kept per host name and sender.
 	mdnsMaxHostAddrs = 16
@@ -58,17 +59,21 @@ type mdnsBrowser struct {
 	order     []mdnsKey
 	hosts     map[mdnsKey][]netip.Addr
 	perSource map[netip.Addr]int
-	asked     map[string]bool
+	// perSourceHosts counts the host names in hosts per sender, so one
+	// sender cannot fill hosts and hide other senders' addresses.
+	perSourceHosts map[netip.Addr]int
+	asked          map[string]bool
 }
 
 func newMDNSBrowser(selfID string, local *localNets) *mdnsBrowser {
 	return &mdnsBrowser{
-		selfID:    selfID,
-		local:     local,
-		entries:   make(map[mdnsKey]*mdnsEntry),
-		hosts:     make(map[mdnsKey][]netip.Addr),
-		perSource: make(map[netip.Addr]int),
-		asked:     make(map[string]bool),
+		selfID:         selfID,
+		local:          local,
+		entries:        make(map[mdnsKey]*mdnsEntry),
+		hosts:          make(map[mdnsKey][]netip.Addr),
+		perSource:      make(map[netip.Addr]int),
+		perSourceHosts: make(map[netip.Addr]int),
+		asked:          make(map[string]bool),
 	}
 }
 
@@ -121,7 +126,7 @@ func (b *mdnsBrowser) handle(data []byte, src netip.AddrPort) []dns.Question {
 		}
 		k := mdnsKey{src: srcIP, name: strings.ToLower(name)}
 		addrs, ok := b.hosts[k]
-		if !ok && len(b.hosts) >= mdnsMaxEntries {
+		if !ok && (len(b.hosts) >= mdnsMaxEntries || b.perSourceHosts[srcIP] >= mdnsMaxPerSource) {
 			return
 		}
 		ip = ip.Unmap()
@@ -131,6 +136,9 @@ func (b *mdnsBrowser) handle(data []byte, src netip.AddrPort) []dns.Question {
 			}
 		}
 		if len(addrs) < mdnsMaxHostAddrs {
+			if !ok {
+				b.perSourceHosts[srcIP]++
+			}
 			b.hosts[k] = append(addrs, ip)
 		}
 	}

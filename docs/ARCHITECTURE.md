@@ -55,6 +55,7 @@ discovery of gos3 servers on the network.
 | `internal/metrics/` | request metrics + Prometheus exposition | s3-core |
 | `internal/admin/` | admin JSON API | admin |
 | `internal/discovery/` | mDNS, beacon, seeds, DNS SRV, scan, peer table | discovery |
+| `internal/netguard/` | address guard of outgoing connections to chosen addresses (discovery probes, admin relay, s3 backings, backing self check): no cloud metadata, unspecified, multicast or broadcast addresses | discovery |
 | `web/` | Nuxt 4 web UI | ui-* |
 | `test/e2e/` | end-to-end tests with aws-sdk-go-v2 + minio-go against a real server | integration |
 | `test/compat/` | boto3 / AWS CLI compatibility suite against a real binary (`run.sh`) | compat |
@@ -903,7 +904,7 @@ seeds, DNS SRV and active scans; every candidate is verified by fetching
 
 ## Build, test & conventions
 
-- Go ≥ 1.26.11 (`go.mod`'s `go` line; toolchain auto). `gofmt`, `go vet` clean. Std `log/slog`.
+- Go ≥ 1.27.5 (`go.mod`'s `go` line; toolchain auto). `gofmt`, `go vet` clean. Std `log/slog`.
   Stdlib `net/http` (Go 1.22+ mux patterns OK for the admin API).
 - Allowed third-party Go deps (already in go.mod): `go.etcd.io/bbolt`,
   `github.com/miekg/dns`, `gopkg.in/yaml.v3`, and for tests only

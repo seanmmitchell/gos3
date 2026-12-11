@@ -108,7 +108,7 @@ func TestWriteObjectHeaders(t *testing.T) {
 		VersionID: "v1", Size: 10, LastModified: lm,
 	}
 	rec := httptest.NewRecorder()
-	writeObjectHeaders(rec, info, true, true)
+	writeObjectHeaders(rec, info, true, true, objectHeaderAccess{tags: true, retention: true, legalHold: true})
 	h := rec.Header()
 	for k, want := range map[string]string{
 		"Content-Length": "10", "ETag": `"abc-2"`, "Last-Modified": "Sat, 03 Feb 2024 04:05:06 GMT",
@@ -135,11 +135,16 @@ func TestWriteObjectHeaders(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	info.StorageClass = "STANDARD"
-	writeObjectHeaders(rec, info, false, false)
-	for _, k := range []string{"X-Amz-Version-Id", "X-Amz-Checksum-Crc32", "X-Amz-Checksum-Type", "X-Amz-Storage-Class"} {
+	writeObjectHeaders(rec, info, false, false, objectHeaderAccess{})
+	for _, k := range []string{"X-Amz-Version-Id", "X-Amz-Checksum-Crc32", "X-Amz-Checksum-Type", "X-Amz-Storage-Class",
+		"X-Amz-Tagging-Count", "X-Amz-Object-Lock-Mode", "X-Amz-Object-Lock-Retain-Until-Date", "X-Amz-Object-Lock-Legal-Hold"} {
 		if v := rec.Header().Get(k); v != "" {
 			t.Errorf("%s should be absent, got %q", k, v)
 		}
+	}
+	// The part count is not a subresource: it needs no extra permission.
+	if got := rec.Header().Get("X-Amz-Mp-Parts-Count"); got != "2" {
+		t.Errorf("X-Amz-Mp-Parts-Count = %q without subresource access, want 2", got)
 	}
 	if !checksumModeEnabled(http.Header{"X-Amz-Checksum-Mode": {"enabled"}}) || checksumModeEnabled(http.Header{}) {
 		t.Fatal("checksum mode")
