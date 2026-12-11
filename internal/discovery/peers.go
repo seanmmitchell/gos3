@@ -383,7 +383,10 @@ func (t *peerTable) deleteLocked(id string) {
 // the result is observeConflict and the caller decides (Service.record
 // re-probes the known addresses, then calls conflict or move). Exceptions,
 // stored as usual: addresses the verified record itself advertises
-// (Endpoints.S3 / Endpoints.All), configured seeds and DNS SRV targets.
+// (Endpoints.S3 / Endpoints.All) and configured seeds. DNS SRV targets are
+// not exceptions: an SRV answer can be spoofed or poisoned, and each one
+// stored would add an address (and become the re-probe address) until the
+// genuine ones were pushed out of the bounded list.
 //
 // It returns the updated peer (observeStored), the unchanged verified peer
 // (observeConflict) or nothing (observeRejected).
@@ -413,12 +416,9 @@ func (t *peerTable) observeInfo(info Info, addr string, src Source, now time.Tim
 
 // vouchedLocked reports whether a verified peer may be observed at the new
 // address addr without a conflict check: the peer's own verified document
-// advertises addr, or the operator configured it (a seed or DNS SRV).
+// advertises addr, or the operator configured addr itself as a seed.
 func (t *peerTable) vouchedLocked(e *peerEntry, addr string, src Source) bool {
-	switch src {
-	case SourceDNS:
-		return true
-	case SourceStatic:
+	if src == SourceStatic {
 		if _, ok := t.seeds[addr]; ok {
 			return true
 		}
