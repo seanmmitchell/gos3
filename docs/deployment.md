@@ -40,7 +40,7 @@ v0.2.0 was built while the repository was private and has no GitHub
 attestations. Making the repository public does not add attestations to older
 artifacts; see [verification and its limits](releasing.md#verifying-a-release).
 
-To build from source you need Go 1.26.12 or newer (`go.mod` requires it, for
+To build from source you need Go 1.27.5 or newer (`go.mod` requires it, for
 the standard library's security fixes), Node.js 22 and pnpm (via corepack):
 
 ```sh
