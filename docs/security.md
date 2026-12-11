@@ -1163,7 +1163,7 @@ Supply-chain rules:
   pinned in `overrides`; the lockfile records the required transitive versions.
   Prefer the oldest compatible fixed release that preserves publisher trust.
   Go exceptions use the oldest fixed release in `go.mod` (currently
-  `golang.org/x/net` v0.60.0).
+  `golang.org/x/net` v0.64.0).
 - **Small module graph.** `github.com/minio/minio-go/v7` (a test-only client)
   stays on v7.1.x: v7.2 and later declare their linter toolchain as module
   requirements, which would add about 200 modules to gos3's module graph.
