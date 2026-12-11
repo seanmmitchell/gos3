@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
+import { mockOrigin, mockServer } from './test/e2e/mock-server'
 
 // Two kinds of E2E tests:
 //
@@ -36,8 +37,6 @@ function localChromium(): string | undefined {
   return undefined
 }
 
-const PORT = Number(process.env.E2E_PORT || 4173)
-
 // The static mock server is only needed by the "chromium" project. Skip it
 // when only other projects run (E2E_REAL_ONLY=1 or --project without
 // chromium), so its `pnpm generate:embed` does not race with the real-server
@@ -54,7 +53,7 @@ export default defineConfig({
   fullyParallel: true,
   reporter: process.env.CI ? 'line' : 'list',
   use: {
-    baseURL: `http://127.0.0.1:${PORT}`,
+    baseURL: mockOrigin,
     trace: 'retain-on-failure'
   },
   projects: [
@@ -121,13 +120,5 @@ export default defineConfig({
       use: { ...chrome, baseURL: undefined, trace: 'off', actionTimeout: 20_000, navigationTimeout: 30_000 }
     }
   ],
-  webServer: realOnly ? undefined : {
-    command: process.env.E2E_SKIP_UI_BUILD === '1'
-      ? 'node test/e2e/serve.mjs'
-      : 'pnpm generate:embed && node test/e2e/serve.mjs',
-    url: `http://127.0.0.1:${PORT}/_gos3/ui/`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-    env: { E2E_PORT: String(PORT) }
-  }
+  webServer: realOnly ? undefined : mockServer
 })

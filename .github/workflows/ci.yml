@@ -202,12 +202,15 @@ jobs:
           cp -R web/.output/public/. "$dist/"
           test -f "$dist/index.html" || cp "$dist/200.html" "$dist/index.html"
           make build-go
-      - name: Install Chromium
+      - name: Install Playwright browsers
         working-directory: web
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium chrome firefox webkit
       - name: Mocked UI tests
         working-directory: web
         run: pnpm test:e2e
+      - name: Desktop, phone and tablet browser tests
+        working-directory: web
+        run: pnpm test:e2e:browsers
       - name: Real-server tests (embedded UI in bin/gos3)
         working-directory: web
         env:
