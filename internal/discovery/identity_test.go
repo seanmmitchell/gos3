@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -111,6 +112,68 @@ func TestPeerTakeoverRejected(t *testing.T) {
 	s.Stop()
 }
 
+// TestPeerDNSClaimsCannotEvict: DNS SRV answers can be spoofed, so an SRV
+// target claiming a verified peer's ID goes through the same re-probe as
+// any other claim (GHSA-r7mm-9hf8-cvm3). A cycle of maxAddressesPerPeer
+// forged targets must neither rewrite the record nor push the genuine
+// address out of the bounded address list; once the genuine address stops
+// answering, an SRV target can still take the ID over (a legitimate move).
+func TestPeerDNSClaimsCannotEvict(t *testing.T) {
+	defer checkLeaks(t)()
+	const id = "dnsvictim0000001"
+	real := newGos3Server(t, id, "nas")
+	var srvs []*net.SRV
+	var forged []string
+	for range maxAddressesPerPeer {
+		g := impostor(t, id)
+		g.mu.Lock()
+		g.info.Name = "evil"
+		g.mu.Unlock()
+		srvs = append(srvs, &net.SRV{Target: "127.0.0.1.", Port: uint16(g.port(t))})
+		forged = append(forged, g.URL)
+	}
+	s := New(quietConfig(), nil, testLogger(t))
+	clk := newFakeClock()
+	s.now = clk.Now
+	s.lookupSRV = func(context.Context, string, string, string) (string, []*net.SRV, error) {
+		return "_gos3._tcp.example.com", srvs, nil
+	}
+	s.verify(context.Background(), candidate{id: id, source: SourceMDNS, urls: []string{real.URL}}, time.Second)
+	if p, ok := s.table.get(id); !ok || !p.Verified {
+		t.Fatalf("setup: %+v", p)
+	}
+
+	clk.Advance(time.Minute)
+	s.verifyAll(context.Background(), s.resolveSRV(context.Background(), []string{"example.com"}), seedConcurrency, time.Second)
+	p, _ := s.table.get(id)
+	if p.Name != "nas" || p.Endpoints.S3 != real.URL || !slices.Equal(p.Addresses, []string{real.URL}) || !p.Healthy {
+		t.Fatalf("verified peer taken over by DNS SRV claims: %+v", p)
+	}
+	if slices.Contains(p.Sources, SourceDNS) {
+		t.Errorf("forged DNS claims added their source: %v", p.Sources)
+	}
+	if !strings.Contains(p.Error, "ID claimed by another address") {
+		t.Errorf("conflict not recorded: %q", p.Error)
+	}
+	if d := s.table.due(clk.Now().Add(time.Hour), reprobeEvery); len(d) != 1 || !slices.Equal(d[0].urls, []string{real.URL}) {
+		t.Errorf("re-probe targets = %+v", d)
+	}
+	// The genuine peer's own announcements are still accepted.
+	if _, ok := s.record(context.Background(), real.Info(), real.URL, SourceMDNS); !ok {
+		t.Error("genuine re-announce rejected")
+	}
+
+	// The genuine address is gone: the next SRV cycle moves the peer.
+	real.Close()
+	clk.Advance(conflictFresh)
+	s.verifyAll(context.Background(), s.resolveSRV(context.Background(), []string{"example.com"}), seedConcurrency, time.Second)
+	p, _ = s.table.get(id)
+	if p.Name != "evil" || len(p.Addresses) != 1 || !slices.Contains(forged, p.Addresses[0]) || !slices.Contains(p.Sources, SourceDNS) {
+		t.Errorf("after the genuine address went away: %+v", p)
+	}
+	s.Stop()
+}
+
 // TestPeerMoved: when the known addresses no longer answer, the peer is
 // moved to the new address (a legitimate address change).
 func TestPeerMoved(t *testing.T) {
@@ -193,8 +256,9 @@ func TestPeerTableIdentityRules(t *testing.T) {
 		{"http://10.0.0.66:9000", SourceScan, observeConflict},
 		{"http://10.0.0.66:9000", SourceProbe, observeConflict},
 		{"http://10.0.0.66:9000", SourceMDNS, observeConflict},
-		{"http://10.0.0.66:9000", SourceStatic, observeConflict}, // not a configured seed
-		{"http://10.0.0.5:9000", "", observeStored},              // known address (re-probe)
+		{"http://10.0.0.66:9000", SourceStatic, observeConflict},   // not a configured seed
+		{"http://pod-0.gos3.svc:9000", SourceDNS, observeConflict}, // DNS SRV answers can be forged
+		{"http://10.0.0.5:9000", "", observeStored},                // known address (re-probe)
 	} {
 		if _, res := tb.observeInfo(evil, tc.addr, tc.src, now, ""); res != tc.want {
 			t.Errorf("%s via %q: %v, want %v", tc.addr, tc.src, res, tc.want)
@@ -210,7 +274,6 @@ func TestPeerTableIdentityRules(t *testing.T) {
 	}{
 		{"http://nas:9000", SourceScan},           // advertised by the verified record
 		{"http://nas.example:9000", SourceStatic}, // configured seed
-		{"http://pod-0.gos3.svc:9000", SourceDNS}, // DNS SRV target
 	} {
 		if _, res := tb.observeInfo(info, tc.addr, tc.src, now, ""); res != observeStored {
 			t.Errorf("%s via %q: %v, want stored", tc.addr, tc.src, res)

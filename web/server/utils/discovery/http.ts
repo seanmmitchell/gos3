@@ -344,3 +344,38 @@ export function hasConfiguredPresets(servers: unknown): boolean {
   const s = servers.trim()
   return s !== '' && s !== '[]' && s !== '{}' && s !== 'null'
 }
+
+/**
+ * True when a request path reaches the servers.json route. The router
+ * ignores the query and fragment and strips one trailing slash before the
+ * lookup, so `/servers.json/` and `/servers.json/?x=1` reach it too.
+ */
+export function isPresetsFilePath(path: string): boolean {
+  const p = path.replace(/[?#].*$/s, '')
+  return /\/servers\.json\/?$/.test(p)
+}
+
+/** Host names already logged as refused (bounded). */
+const refusedHosts = new Set<string>()
+
+/**
+ * The console Host check (see server/middleware/00-allowed-hosts.ts):
+ * answers 421 and returns the body when a Host value of the request is not
+ * a console host (isConsoleHost), otherwise returns undefined.
+ */
+export function refuseForeignConsoleHost(event: H3Event): string | undefined {
+  const allowed = allowedHostsFromEnv()
+  // A missing Host (HTTP/1.0, not a browser) counts as allowed, so `bad` is
+  // undefined exactly when every value passes.
+  const bad = requestHosts(event).find(h => !isConsoleHost(h, allowed))
+  if (bad === undefined) return undefined
+  const name = hostnameOf(bad)
+  if (!refusedHosts.has(name) && refusedHosts.size < 64) {
+    refusedHosts.add(name)
+    console.warn(`[gos3-ui] refused a request for Host "${name.slice(0, 64)}": add it to GOS3_UI_ALLOWED_HOSTS to serve the console (with its presets) under that name`)
+  }
+  setResponseStatus(event, 421)
+  setResponseHeader(event, 'cache-control', 'no-store')
+  setResponseHeader(event, 'content-type', 'text/plain; charset=utf-8')
+  return 'This console is not served under this host name. The operator can allow it with GOS3_UI_ALLOWED_HOSTS.\n'
+}

@@ -965,13 +965,21 @@ count as public. Statements that also carry another restricting key
 | Endpoint | Default access | Reveals |
 |---|---|---|
 | `/_gos3/health`, `/_gos3/ready` | anonymous | `{"status":"ok"}`; `/ready` answers `503` with `"storage unavailable"` (the storage error itself is only logged, once per state change) and reuses its result for 2 s |
-| `/_gos3/info` | anonymous (`server.public_info: true`) | server ID, name, version, region, endpoint URLs, features; no secrets |
+| `/_gos3/info` | anonymous (`server.public_info: true`) | server ID, name, version, region, endpoint URLs, features; no secrets. On a wildcard listen address `endpoints.all` lists every interface address of the host, unless `server.public_url` is set: then unsigned callers see only the public URL |
 | `/_gos3/metrics` | `admin:GetStats` (`metrics.public: false`) | request counts and latencies per operation, bucket count |
 | `/_gos3/ui/` | anonymous (static files) | the UI code; no data until you sign in |
 
 Set `server.public_info: false` to require a signature for `/_gos3/info`. This
 also hides the server from unauthenticated discovery: other servers and UIs
 then cannot verify it.
+
+With the default wildcard listen address (`:9000`), `endpoints.all` holds a URL
+for every non-loopback interface address (LAN, container bridges, VPNs). When
+`server.public_url` is set, a request without a valid signature gets only the
+public URL there; signed requests, the admin API and discovery announcements
+still list the interface addresses. Without a public URL they are listed to
+everyone who can reach the port: set `server.public_url`, bind a specific
+address, or set `server.public_info: false` to keep them private.
 
 ## Discovery
 
@@ -1011,7 +1019,11 @@ then cannot verify it.
   credentials. A malicious host on the network can still make itself appear in
   peer lists, but it cannot take over a verified peer's entry (name,
   endpoints, addresses) while that peer still answers at its known
-  addresses; such a claim is shown in the peer's `error` and logged. See
+  addresses; such a claim is shown in the peer's `error` and logged. This
+  also holds for DNS SRV targets, so spoofed or poisoned SRV answers for a
+  `discovery.dnsSrv` domain cannot push a verified peer's real address out.
+  Only addresses the peer itself advertises and configured seed URLs are
+  accepted without re-probing the known addresses. See
   [discovery.md](discovery.md#peer-identity).
 - The peer table is bounded in memory: at most 1024 peers with a stored
   identity document of at most 4 KiB each, so `GET
@@ -1100,7 +1112,9 @@ then cannot verify it.
   `frame-ancestors 'none'`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, `nosniff`) plus a restrictive
   `Permissions-Policy`. Its `servers.json` is served by a route behind the
-  Host check, not as a static file. When presets are configured
+  Host check, not as a static file. The route repeats the check, so it also
+  covers the other paths the router sends there (`/servers.json/`,
+  `/servers.json/?x=1`). When presets are configured
   (`NUXT_PUBLIC_SERVERS`), and always for `servers.json`, it answers `421`
   to a `Host` a DNS-rebinding
   site could use (anything but IP addresses, `localhost`, names that cannot
@@ -1163,7 +1177,7 @@ Supply-chain rules:
   pinned in `overrides`; the lockfile records the required transitive versions.
   Prefer the oldest compatible fixed release that preserves publisher trust.
   Go exceptions use the oldest fixed release in `go.mod` (currently
-  `golang.org/x/net` v0.60.0).
+  `golang.org/x/net` v0.64.0).
 - **Small module graph.** `github.com/minio/minio-go/v7` (a test-only client)
   stays on v7.1.x: v7.2 and later declare their linter toolchain as module
   requirements, which would add about 200 modules to gos3's module graph.

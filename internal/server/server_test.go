@@ -212,6 +212,114 @@ func TestInfoAuthModes(t *testing.T) {
 	}
 }
 
+// TestInfoHidesInterfacesFromAnonymous checks that, on a wildcard listener
+// with a public URL, an unsigned GET /_gos3/info lists only the public URL in
+// endpoints.all, while signed callers and Info itself (discovery, admin API,
+// backing self-detection) keep the interface addresses.
+func TestInfoHidesInterfacesFromAnonymous(t *testing.T) {
+	cfg := testConfig()
+	cfg.Server.Address = "0.0.0.0:9000" // never bound: ServeHTTP only
+	cfg.Server.PublicURL = "https://s3.example.com:000443/"
+	srv, err := New(cfg, testLogger(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	const pub = "https://s3.example.com:443"
+	full := srv.Info().Endpoints.All
+	// The interface addresses, or 127.0.0.1 on a host without any.
+	if len(full) < 2 || full[0] != pub {
+		t.Fatalf("Info().Endpoints.All = %q, want %q then the interface addresses", full, pub)
+	}
+
+	get := func(creds *auth.Credentials) discovery.Info {
+		t.Helper()
+		req := httpRequest("GET", "/_gos3/info")
+		req.Host = "attacker.invalid"
+		if creds != nil {
+			if err := auth.SignRequest(req, *creds, "us-east-1", "s3", "", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rec := newRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("info: %d %s", rec.Code, rec.Body)
+		}
+		var info discovery.Info
+		if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	bad := auth.Credentials{AccessKey: testAccessKey, SecretKey: "wrong-secret-key"}
+	for name, creds := range map[string]*auth.Credentials{"anonymous": nil, "bad signature": &bad} {
+		info := get(creds)
+		if !slices.Equal(info.Endpoints.All, []string{pub}) || info.Endpoints.S3 != pub {
+			t.Errorf("%s: endpoints = %+v, want only %q", name, info.Endpoints, pub)
+		}
+	}
+	if info := get(&rootCreds); !slices.Equal(info.Endpoints.All, full) {
+		t.Errorf("signed: endpoints.all = %q, want %q", info.Endpoints.All, full)
+	}
+
+	// Without a public URL the interface addresses are how the server is
+	// reached: anonymous callers still get them.
+	if _, err := srv.Settings().Update(func(s *config.Settings) error { s.PublicURL = ""; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	want := srv.Info().Endpoints.All
+	if len(want) == 0 || slices.Contains(want, pub) {
+		t.Fatalf("Info().Endpoints.All without public URL = %q", want)
+	}
+	if info := get(nil); !slices.Equal(info.Endpoints.All, want) {
+		t.Errorf("anonymous without public URL: endpoints.all = %q, want %q", info.Endpoints.All, want)
+	}
+}
+
+func TestAnonymousInfoNormalizationError(t *testing.T) {
+	full := discovery.Info{Endpoints: discovery.Endpoints{
+		S3: "http://listener", Admin: "http://listener/admin", UI: "http://listener/ui",
+		All: []string{"http://listener"},
+	}}
+	ep := anonymousInfo(full, "invalid://public").Endpoints
+	if ep.S3 != "" || ep.Admin != "" || ep.UI != "" || len(ep.All) != 0 {
+		t.Errorf("endpoints after normalization error = %+v", ep)
+	}
+}
+
+func TestServeInfoUsesRequestSettings(t *testing.T) {
+	cfg := testConfig()
+	cfg.Server.PublicURL = "https://original.example"
+	cfg.UI.Enabled = true
+	srv, err := New(cfg, testLogger(t), WithUIFS(fakeUI()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	// ServeHTTP captured the settings before an operator updated the store.
+	st := srv.Settings().Get()
+	if _, err := srv.Settings().Update(func(next *config.Settings) error {
+		next.PublicURL = ""
+		next.Name = "updated"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := newRecorder()
+	srv.serveInfo(rec, httpRequest("GET", "/_gos3/info"), &st)
+	var info discovery.Info
+	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	ep := info.Endpoints
+	if rec.Code != 200 || info.Name != st.Name || !slices.Equal(ep.All, []string{st.PublicURL}) ||
+		ep.S3 != st.PublicURL || ep.Admin != st.PublicURL+"/_gos3/admin/v1" || ep.UI != st.PublicURL+"/_gos3/ui/" {
+		t.Errorf("info differs from request settings: status=%d name=%q endpoints=%+v", rec.Code, info.Name, ep)
+	}
+}
+
 func TestMetricsAuthAndAdminOp(t *testing.T) {
 	srv := start(t, testConfig())
 	ctx := context.Background()

@@ -12,8 +12,8 @@ do not form a distributed cluster or share a bucket namespace. Discovery and
 the web UI help you find and manage them. Do not put several independent
 gos3 servers behind one load balancer.
 
-For the current release, start with the [0.3.4 release overview](releases/0.3.4.md)
-and its [upgrade checklist](releases/0.3.4.md#upgrading-from-033).
+For the current release, start with the [0.4.0 release overview](releases/0.4.0.md)
+and its [upgrade checklist](releases/0.4.0.md#upgrading-from-034).
 
 - [Binary](#binary)
 - [Docker](#docker) and [Docker Compose](#docker-compose)
@@ -40,7 +40,7 @@ v0.2.0 was built while the repository was private and has no GitHub
 attestations. Making the repository public does not add attestations to older
 artifacts; see [verification and its limits](releasing.md#verifying-a-release).
 
-To build from source you need Go 1.26.12 or newer (`go.mod` requires it, for
+To build from source you need Go 1.27.5 or newer (`go.mod` requires it, for
 the standard library's security fixes), Node.js 22 and pnpm (via corepack):
 
 ```sh

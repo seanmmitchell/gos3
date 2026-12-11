@@ -149,6 +149,8 @@ func (s *Server) serveSystem(w http.ResponseWriter, r *http.Request, st *config.
 
 // serveInfo answers GET /_gos3/info: public unless publicInfo is off, then
 // any authenticated identity. CORS is "*" so any UI origin can read it.
+// With a public URL set, callers without a valid signature see only that
+// URL in endpoints.all (see anonymousInfo).
 func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request, st *config.Settings) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")
@@ -170,7 +172,25 @@ func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request, st *config.Se
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, s.Info())
+	info := s.infoForSettings(st)
+	if st.PublicInfo && st.PublicURL != "" && !s.signedIn(r) {
+		info = anonymousInfo(info, st.PublicURL)
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// signedIn reports whether r carries a valid signature of a non-anonymous
+// identity. Unlike authenticate it writes nothing: a missing or invalid
+// signature just means the caller is anonymous.
+func (s *Server) signedIn(r *http.Request) bool {
+	res, err := s.verifier.Authenticate(r)
+	if err != nil {
+		return false
+	}
+	if res.Body != nil {
+		_ = res.Body.Close()
+	}
+	return !res.Identity.IsAnonymous
 }
 
 // serveReady answers GET /_gos3/ready: 200 when the backend answered
@@ -204,14 +224,26 @@ func (s *Server) serveReady(w http.ResponseWriter, r *http.Request) {
 // per readyCacheTTL. Failures are logged when the state changes, not on
 // every request.
 func (s *Server) backendReady() bool {
+	ok, _, _ := s.backendState()
+	return ok
+}
+
+// backendState runs the backendReady check and also returns the number of
+// buckets its listing found (listed is false when the listing failed).
+// /_gos3/metrics reads the bucket count from here so public, anonymous
+// scrapes share the cached listing instead of each listing the backend. The
+// listing runs under lifeCtx, so a client that disconnects does not cancel
+// the result other callers wait for.
+func (s *Server) backendState() (ready bool, buckets int, listed bool) {
 	s.readyMu.Lock()
 	defer s.readyMu.Unlock()
 	if !s.readyAt.IsZero() && time.Since(s.readyAt) < readyCacheTTL {
-		return s.readyOK
+		return s.readyOK, s.readyBuckets, s.readyListed
 	}
 	ctx, cancel := context.WithTimeout(s.lifeCtx, readyTimeout)
-	_, err := s.backend.ListBuckets(ctx)
+	list, err := s.backend.ListBuckets(ctx)
 	cancel()
+	listed = err == nil
 	if r, ok := s.backend.(*multi.Router); ok && err == nil {
 		for _, b := range r.Backings() {
 			if b.Name == config.DefaultBackingName && !b.Healthy {
@@ -226,8 +258,8 @@ func (s *Server) backendReady() bool {
 	case ok && !s.readyOK && !s.readyAt.IsZero():
 		s.log.Info("readiness check: the storage backend answers again")
 	}
-	s.readyOK, s.readyAt = ok, time.Now()
-	return ok
+	s.readyOK, s.readyBuckets, s.readyListed, s.readyAt = ok, len(list), listed, time.Now()
+	return ok, len(list), listed
 }
 
 // serveMetrics answers GET /_gos3/metrics in the Prometheus text format:
@@ -258,12 +290,11 @@ func (s *Server) serveMetrics(w http.ResponseWriter, r *http.Request, st *config
 		}
 	}
 	extra := map[string]float64{}
-	ctx, cancel := context.WithTimeout(r.Context(), metricsTimeout)
-	defer cancel()
-	if buckets, err := s.backend.ListBuckets(ctx); err == nil {
-		extra["buckets"] = float64(len(buckets))
-	} else {
-		s.log.Warn("metrics: listing buckets failed", "err", err)
+	// The bucket count comes from the cached readiness listing (at most one
+	// backend listing per readyCacheTTL, failures logged when readiness
+	// changes), so anonymous scrapes cannot drive backend load.
+	if _, buckets, listed := s.backendState(); listed {
+		extra["buckets"] = float64(buckets)
 	}
 	if st.Discovery.Enabled {
 		extra["discovery_peers"] = float64(len(s.disc.Peers()))
