@@ -11,9 +11,9 @@ gos3 is public on [GitHub](https://github.com/seanmmitchell/gos3) under the
 Run `gos3 serve`, point the AWS CLI, an SDK, `mc` or rclone at it, and open
 `http://localhost:9000/_gos3/ui/`.
 
-**v0.3.4** hardens multipart uploads, object metadata permissions, console credentials,
-and outbound S3 connections. Start with the
-[0.3.4 release overview](docs/releases/0.3.4.md) for downloads, upgrade steps
+**v0.4.0** updates peer discovery and console host checks, bounds Markdown previews,
+and reduces the cost of metrics scrapes. Start with the
+[0.4.0 release overview](docs/releases/0.4.0.md) for downloads, upgrade steps
 and limitations. [v0.2.0](docs/releases/0.2.0.md) introduced the full feature set.
 
 <picture>
@@ -77,7 +77,7 @@ and limitations. [v0.2.0](docs/releases/0.2.0.md) introduced the full feature se
 
 ### Binary
 
-Download an archive from [v0.3.4](https://github.com/seanmmitchell/gos3/releases/tag/v0.3.4)
+Download an archive from [v0.4.0](https://github.com/seanmmitchell/gos3/releases/tag/v0.4.0)
 (Linux, macOS, Windows; amd64 and arm64). Check the archive against the release's
 `checksums.txt`. Releases built after gos3 became public also carry signed
 build provenance:
@@ -106,9 +106,9 @@ bin/gos3 serve --data ./data
 ### Docker
 
 ```sh
-(umask 077; docker run --rm ghcr.io/seanmmitchell/gos3:0.3.4 keygen > gos3.env)  # private root keys
+(umask 077; docker run --rm ghcr.io/seanmmitchell/gos3:0.4.0 keygen > gos3.env)  # private root keys
 docker run -d --name gos3 -p 127.0.0.1:9000:9000 -v gos3-data:/data --env-file gos3.env \
-  ghcr.io/seanmmitchell/gos3:0.3.4
+  ghcr.io/seanmmitchell/gos3:0.4.0
 ```
 
 This publishes the port on this machine only; use `-p 9000:9000` to serve
@@ -406,7 +406,7 @@ More in [docs/security.md](docs/security.md).
 
 | | |
 |---|---|
-| [docs/releases/0.3.4.md](docs/releases/0.3.4.md) | current release: fixes, downloads, upgrade notes and limitations |
+| [docs/releases/0.4.0.md](docs/releases/0.4.0.md) | current release: fixes, downloads, upgrade notes and limitations |
 | [docs/releases/0.2.0.md](docs/releases/0.2.0.md) | first full release and upgrade notes from 0.1.0 |
 | [docs/configuration.md](docs/configuration.md) | every YAML key, environment variable and flag |
 | [docs/deployment.md](docs/deployment.md) | Docker, Compose, systemd, Kubernetes, reverse proxies, TLS |

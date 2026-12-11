@@ -12,8 +12,8 @@ do not form a distributed cluster or share a bucket namespace. Discovery and
 the web UI help you find and manage them. Do not put several independent
 gos3 servers behind one load balancer.
 
-For the current release, start with the [0.3.4 release overview](releases/0.3.4.md)
-and its [upgrade checklist](releases/0.3.4.md#upgrading-from-033).
+For the current release, start with the [0.4.0 release overview](releases/0.4.0.md)
+and its [upgrade checklist](releases/0.4.0.md#upgrading-from-034).
 
 - [Binary](#binary)
 - [Docker](#docker) and [Docker Compose](#docker-compose)
