@@ -343,8 +343,10 @@ features of a bucket ([encryption.md](encryption.md)):
 - Bucket names `.` and `..` (and names with `/`, `\` or control characters)
   are refused before any request is sent, for the same reason.
 - The Markdown preview renders in linear time and nests block quotes at
-  most 16 levels deep (deeper `>` markers stay text); if rendering fails,
-  the raw text is shown.
+  most 16 levels deep (deeper `>` markers stay text). Tables have at most
+  128 columns (a wider table stays text), and a document shows at most
+  50,000 table body cells: later rows are left out with a "Table truncated"
+  note. If rendering fails, the raw text is shown.
 - Copy, move and rename refuse a destination inside the source folder, and
   ask before overwriting existing objects at the destination.
 - Uploads (including folder uploads and drag-and-drop) also ask before
