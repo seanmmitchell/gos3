@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test --project=chromium",
+    "test:e2e:browsers": "playwright test --config=playwright.browsers.config.ts",
     "test:e2e:real": "E2E_REAL_ONLY=1 playwright test --project=real-server",
     "test:e2e:standalone": "E2E_REAL_ONLY=1 playwright test --project=standalone",
     "screenshots": "E2E_REAL_ONLY=1 playwright test --project=screenshots"

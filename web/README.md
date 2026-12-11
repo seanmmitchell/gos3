@@ -51,6 +51,7 @@ pnpm generate         # static SPA at base '/'
 pnpm generate:embed   # static SPA at base '/_gos3/ui/' (NUXT_PUBLIC_EMBEDDED=true)
 pnpm preview          # preview the last build
 pnpm test:e2e         # Playwright tests against mocked APIs (builds the embed bundle first)
+pnpm test:e2e:browsers # app shell and server workflows across desktop, phone and tablet profiles
 pnpm test:e2e:real    # Playwright end-to-end tests against real gos3 binaries (see below)
 pnpm test:e2e:standalone  # Playwright: standalone Node UI + two real gos3 binaries, cross-origin
 pnpm screenshots      # regenerate docs/screenshots/*.png (see Screenshots)
@@ -80,6 +81,23 @@ separately because it includes a different build-time `servers.json`.
 `PW_CHROMIUM_PATH` or the newest `chromium-*` under `PLAYWRIGHT_BROWSERS_PATH`
 (default `/opt/pw-browsers`). `test/e2e/serve.mjs` serves `.output/public`
 under `/_gos3/ui/` and mocks `GET /_gos3/info`.
+
+The browser compatibility suite runs the embedded smoke and server-management specs
+against the same mock server. From `web/`, install the browsers with
+`pnpm exec playwright install --with-deps firefox webkit chrome`, then run
+`pnpm test:e2e:browsers`. Append `--project=iphone-safari` (or another project
+below) to run a single profile. CI runs all seven against the web job's embedded build.
+
+| Project | Browser and profile |
+| --- | --- |
+| `desktop-chrome`, `mobile-chrome` | Google Chrome stable, desktop and emulated Pixel 7 |
+| `desktop-firefox`, `mobile-firefox` | Playwright Firefox, desktop and a touch-enabled Pixel-sized viewport |
+| `macos-safari` | Playwright WebKit with the Desktop Safari (macOS) profile |
+| `iphone-safari`, `ipad-safari` | Playwright WebKit with the iPhone 13 and iPad (7th generation) profiles |
+
+The mobile Firefox project exercises responsive layout and touch in desktop Firefox.
+The Apple profiles emulate browser and device settings on the host OS. Native Safari,
+Firefox for Android and physical devices require separate testing.
 
 During `pnpm dev` against a local gos3, the gos3 server must allow the dev
 origin via CORS (`cors.allowed_origins: ["http://localhost:3000"]`, or

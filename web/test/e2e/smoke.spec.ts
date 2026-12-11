@@ -9,6 +9,10 @@ test.describe('app shell (embedded build)', () => {
     })
     await page.goto('/_gos3/ui/servers')
     await expect(page).toHaveTitle(/gos3/)
+    // The sidebar becomes a drawer below the dashboard's lg breakpoint.
+    if (page.viewportSize()!.width < 1024) {
+      await page.getByRole('button', { name: 'Open sidebar' }).tap()
+    }
     await expect(page.getByRole('navigation', { name: 'Global navigation' })).toBeVisible()
     // Embedded detection adds "This server" from the mocked /_gos3/info.
     await expect(page.getByRole('button', { name: /Active server: e2e-gos3 \(this server\)/ })).toBeVisible()
