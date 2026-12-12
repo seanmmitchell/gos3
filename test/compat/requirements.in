@@ -11,17 +11,17 @@
 #     test/compat/requirements.in -o test/compat/requirements.txt
 #
 # boto3 and botocore are released in lockstep; keep them on the same version.
-awscli==1.46.1
+awscli==1.46.3
 boto3==1.43.103
-botocore[crt]==1.43.103
-s3transfer==0.19.2
+botocore[crt]==1.43.121
+s3transfer==0.19.3
 # awscrt provides CRC32C and CRC64NVME checksums for botocore.
 awscrt==0.36.0
-pytest==9.1.1
+pytest==9.2.0
 # GHSA-6q48-6c7w-9gw2: critical CA trust fix uploaded 2026-10-20.
 # This exact pin is the temporary exception to the 14-day cooldown; remove the
 # exception flag once the upload passes the cooldown on 2026-11-03.
-certifi==2026.10.19
+certifi==2026.11.20
 requests==2.34.2
 urllib3==2.8.0
 # GHSA-fm9c-5rcf-2q5p, GHSA-9m75-vc3g-4x39,
