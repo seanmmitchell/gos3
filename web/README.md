@@ -87,6 +87,9 @@ profile. It runs the embedded smoke, server management and object browser specs.
 Phone and tablet profiles use taps for navigation, sign-in and S3 actions.
 Each object browser test starts its own loopback S3 mock to verify bucket creation,
 versioning, browsing, previews, upload and download contents, and bulk deletion.
+Linux WebKit displays the cross-origin text attachment inline, so those profiles
+check the navigation response's attachment filename and body. Other platforms
+and engines check the saved file's name and contents.
 
 From `web/`, install the browsers with
 `pnpm exec playwright install --with-deps firefox webkit chrome`, then run

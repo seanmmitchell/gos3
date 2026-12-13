@@ -180,7 +180,7 @@ test.describe('object browser', () => {
     expect(s3.versioned.has('archive')).toBe(true)
   })
 
-  test('browses buckets and folders, previews and downloads an object', async ({ page, activate, hasTouch }) => {
+  test('browses buckets and folders, previews and downloads an object', async ({ page, activate, hasTouch, browserName }) => {
     await page.goto(`/_gos3/ui/servers/${CONN_ID}/buckets`)
     await expect(page.getByRole('heading', { name: 'Buckets' })).toBeVisible()
     await activate(page.getByRole('link', { name: 'photos', exact: true }))
@@ -202,16 +202,31 @@ test.describe('object browser', () => {
     await expect(dialog.getByText('text/plain')).toBeVisible()
     await activate(dialog.getByRole('tab', { name: 'Preview' }))
     await expect(dialog.getByText('bbbb')).toBeVisible()
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      activate(dialog.getByRole('button', { name: 'Download', exact: true }))
-    ])
-    expect(download.suggestedFilename()).toBe('b.txt')
-    expect(await readFile(await download.path(), 'utf8')).toBe('bbbb')
     if (hasTouch) await dialog.getByRole('button', { name: 'Close' }).first().tap()
     else await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     await expect(page).toHaveURL(/\/objects\/docs\/$/)
+
+    await activate(page.getByRole('link', { name: 'b.txt' }))
+    const downloadButton = dialog.getByRole('button', { name: 'Download', exact: true })
+    if (browserName === 'webkit' && process.platform === 'linux') {
+      // Linux WebKit renders this cross-origin attachment inline without a
+      // download event. Check the navigation response, distinct from Preview.
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.request().isNavigationRequest() && new URL(r.url()).pathname === '/photos/docs/b.txt'),
+        activate(downloadButton)
+      ])
+      expect(response.status()).toBe(200)
+      expect(response.headers()['content-disposition']).toMatch(/^attachment; filename="b\.txt"(?:;|$)/)
+      expect(await response.text()).toBe('bbbb')
+    } else {
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        activate(downloadButton)
+      ])
+      expect(download.suggestedFilename()).toBe('b.txt')
+      expect(await readFile(await download.path(), 'utf8')).toBe('bbbb')
+    }
   })
 
   test('legacy bucket links redirect into the browser', async ({ page }) => {
