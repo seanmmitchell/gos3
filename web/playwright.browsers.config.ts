@@ -8,9 +8,14 @@ function device(name: string) {
 }
 
 const pixel = device('Pixel 7')
-// Concurrent Firefox launches on Windows can race session-store initialization
-// when Playwright closes the first tab (Browser.removeBrowserContext).
-const firefoxWorkers = process.platform === 'win32' ? 1 : undefined
+// On Windows, closing the last tab during context teardown can race Firefox's
+// session store. Let Playwright close the window when it stops the browser.
+const firefox = {
+  ...device('Desktop Firefox'),
+  launchOptions: process.platform === 'win32'
+    ? { firefoxUserPrefs: { 'browser.tabs.closeWindowWithLastTab': false } }
+    : undefined
+}
 
 export default defineConfig({
   testDir: 'test/e2e',
@@ -20,15 +25,14 @@ export default defineConfig({
   webServer: mockServer,
   projects: [
     { name: 'desktop-chrome', use: { ...device('Desktop Chrome'), channel: 'chrome' } },
-    { name: 'desktop-firefox', workers: firefoxWorkers, use: device('Desktop Firefox') },
+    { name: 'desktop-firefox', use: firefox },
     { name: 'macos-safari', use: device('Desktop Safari') },
     { name: 'mobile-chrome', use: { ...pixel, channel: 'chrome' } },
     {
       // Firefox supports touch and viewport sizing but not Playwright's isMobile option.
       name: 'mobile-firefox',
-      workers: firefoxWorkers,
       use: {
-        ...device('Desktop Firefox'),
+        ...firefox,
         viewport: pixel.viewport,
         contextOptions: { screen: { width: 412, height: 915 } },
         deviceScaleFactor: pixel.deviceScaleFactor,

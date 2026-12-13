@@ -180,7 +180,7 @@ test.describe('object browser', () => {
     expect(s3.versioned.has('archive')).toBe(true)
   })
 
-  test('browses buckets and folders, previews and downloads an object', async ({ page, activate }) => {
+  test('browses buckets and folders, previews and downloads an object', async ({ page, activate, hasTouch }) => {
     await page.goto(`/_gos3/ui/servers/${CONN_ID}/buckets`)
     await expect(page.getByRole('heading', { name: 'Buckets' })).toBeVisible()
     await activate(page.getByRole('link', { name: 'photos', exact: true }))
@@ -208,7 +208,9 @@ test.describe('object browser', () => {
     ])
     expect(download.suggestedFilename()).toBe('b.txt')
     expect(await readFile(await download.path(), 'utf8')).toBe('bbbb')
-    await activate(dialog.getByRole('button', { name: 'Close' }).first())
+    if (hasTouch) await dialog.getByRole('button', { name: 'Close' }).first().tap()
+    else await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
     await expect(page).toHaveURL(/\/objects\/docs\/$/)
   })
 
