@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './actions'
 
 test.describe('app shell (embedded build)', () => {
-  test('loads offline-safe and detects the hosting gos3 server', async ({ page }) => {
+  test('loads offline-safe and detects the hosting gos3 server', async ({ page, activate }) => {
     const external: string[] = []
     page.on('request', (req) => {
       const u = new URL(req.url())
@@ -11,7 +11,7 @@ test.describe('app shell (embedded build)', () => {
     await expect(page).toHaveTitle(/gos3/)
     // The sidebar becomes a drawer below the dashboard's lg breakpoint.
     if (page.viewportSize()!.width < 1024) {
-      await page.getByRole('button', { name: 'Open sidebar' }).tap()
+      await activate(page.getByRole('button', { name: 'Open sidebar' }))
     }
     await expect(page.getByRole('navigation', { name: 'Global navigation' })).toBeVisible()
     // Embedded detection adds "This server" from the mocked /_gos3/info.
@@ -29,11 +29,18 @@ test.describe('app shell (embedded build)', () => {
     await expect(page).toHaveURL(/\/_gos3\/ui\/servers$/)
   })
 
-  test('toggles the color mode', async ({ page }) => {
+  test('toggles the color mode', async ({ page, activate, hasTouch }) => {
     await page.goto('/_gos3/ui/')
     const html = page.locator('html')
+    const toggle = page.getByRole('button', { name: /switch to (dark|light) mode/i }).first()
+    await toggle.evaluate(button => {
+      button.addEventListener('pointerdown', event => {
+        document.documentElement.dataset.input = (event as PointerEvent).pointerType
+      }, { once: true })
+    })
     const before = await html.getAttribute('class')
-    await page.getByRole('button', { name: /switch to (dark|light) mode/i }).first().click()
+    await activate(toggle)
+    await expect(html).toHaveAttribute('data-input', hasTouch ? 'touch' : 'mouse')
     await expect.poll(async () => html.getAttribute('class')).not.toBe(before)
   })
 })

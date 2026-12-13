@@ -8,6 +8,6 @@
     // Keep the incremental build info out of the source tree.
     "tsBuildInfoFile": "../.nuxt/tsconfig.test.tsbuildinfo"
   },
-  "include": ["./**/*.ts", "../app/types/**/*.ts", "../app/utils/**/*.ts", "../app/stores/**/*.ts", "../.nuxt/nuxt.d.ts"],
+  "include": ["./**/*.ts", "../playwright*.config.ts", "../app/types/**/*.ts", "../app/utils/**/*.ts", "../app/stores/**/*.ts", "../.nuxt/nuxt.d.ts"],
   "exclude": []
 }

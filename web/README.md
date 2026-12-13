@@ -51,7 +51,7 @@ pnpm generate         # static SPA at base '/'
 pnpm generate:embed   # static SPA at base '/_gos3/ui/' (NUXT_PUBLIC_EMBEDDED=true)
 pnpm preview          # preview the last build
 pnpm test:e2e         # Playwright tests against mocked APIs (builds the embed bundle first)
-pnpm test:e2e:browsers # app shell and server workflows across desktop, phone and tablet profiles
+pnpm test:e2e:browsers # browser profiles, app shell, servers and S3 workflows
 pnpm test:e2e:real    # Playwright end-to-end tests against real gos3 binaries (see below)
 pnpm test:e2e:standalone  # Playwright: standalone Node UI + two real gos3 binaries, cross-origin
 pnpm screenshots      # regenerate docs/screenshots/*.png (see Screenshots)
@@ -82,8 +82,13 @@ separately because it includes a different build-time `servers.json`.
 (default `/opt/pw-browsers`). `test/e2e/serve.mjs` serves `.output/public`
 under `/_gos3/ui/` and mocks `GET /_gos3/info`.
 
-The browser compatibility suite runs the embedded smoke and server-management specs
-against the same mock server. From `web/`, install the browsers with
+The browser compatibility suite checks the engine, viewport and input mode for each
+profile. It runs the embedded smoke, server management and object browser specs.
+Phone and tablet profiles use taps for navigation, sign-in and S3 actions.
+Each object browser test starts its own loopback S3 mock to verify bucket creation,
+versioning, browsing, previews, upload and download contents, and bulk deletion.
+
+From `web/`, install the browsers with
 `pnpm exec playwright install --with-deps firefox webkit chrome`, then run
 `pnpm test:e2e:browsers`. Append `--project=iphone-safari` (or another project
 below) to run a single profile. CI runs all seven against the web job's embedded build.
