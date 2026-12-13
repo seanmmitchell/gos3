@@ -4,7 +4,10 @@ import { mockOrigin, mockServer } from './test/e2e/mock-server'
 function device(name: string) {
   const descriptor = devices[name]
   if (!descriptor) throw new Error(`Unknown Playwright device: ${name}`)
-  return descriptor
+  // DeviceDescriptor omits the optional screen field from its type. Playwright
+  // Test only forwards it to the browser through contextOptions.
+  const { screen = descriptor.viewport, ...options } = descriptor as typeof descriptor & { screen?: typeof descriptor.viewport }
+  return { ...options, contextOptions: { screen } }
 }
 
 const pixel = device('Pixel 7')
@@ -34,7 +37,7 @@ export default defineConfig({
       use: {
         ...firefox,
         viewport: pixel.viewport,
-        contextOptions: { screen: { width: 412, height: 915 } },
+        contextOptions: pixel.contextOptions,
         deviceScaleFactor: pixel.deviceScaleFactor,
         hasTouch: true
       }

@@ -27,6 +27,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 function mockS3() {
   const store = new Map<string, Map<string, Obj>>([
     ['photos', new Map<string, Obj>([
+      ['notes.txt', { body: 'notes', contentType: 'text/plain', lastModified: '2026-01-02T00:00:00.000Z' }],
       ['readme.md', { body: '# Hello\n\nworld', contentType: 'text/markdown', lastModified: '2026-01-02T00:00:00.000Z' }],
       ['docs/', { body: '', contentType: 'application/x-directory', lastModified: '2026-01-01T00:00:00.000Z' }],
       ['docs/a.txt', { body: 'aaa', contentType: 'text/plain', lastModified: '2026-01-03T00:00:00.000Z' }],
@@ -258,26 +259,44 @@ test.describe('object browser', () => {
     await activate(page.getByRole('checkbox', { name: 'Select b.txt' }))
     await expect(page.getByText('2 selected')).toBeVisible()
     await activate(page.getByRole('region', { name: 'Selection actions' }).getByRole('button', { name: 'Delete' }))
-    await activate(page.getByRole('dialog').getByRole('button', { name: 'Delete' }))
+    // An empty table during the post-delete refresh does not prove deletion.
+    await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url())
+        return response.request().method() === 'GET' && response.ok()
+          && url.searchParams.get('list-type') === '2' && url.searchParams.get('prefix') === 'docs/'
+      }),
+      activate(page.getByRole('dialog').getByRole('button', { name: 'Delete' }))
+    ])
+    expect(store.get('photos')!.has('docs/a.txt')).toBe(false)
+    expect(store.get('photos')!.has('docs/b.txt')).toBe(false)
+    expect(store.get('photos')!.has('docs/hello.txt')).toBe(true)
+    await expect(page.getByRole('link', { name: 'hello.txt' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'a.txt' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'b.txt' })).toHaveCount(0)
-    expect(store.get('photos')!.has('docs/a.txt')).toBe(false)
-    expect(store.get('photos')!.has('docs/hello.txt')).toBe(true)
   })
 
   test('selects multiple objects and lists versions', async ({ page, activate, hasTouch, s3: { log } }) => {
     await page.goto(`/_gos3/ui/servers/${CONN_ID}/buckets/photos/objects/`)
     await activate(page.getByRole('checkbox', { name: 'Select docs' }))
+    const notes = page.getByRole('checkbox', { name: 'Select notes.txt' })
     const readme = page.getByRole('checkbox', { name: 'Select readme.md' })
-    if (hasTouch) await readme.tap()
-    else await readme.click({ modifiers: ['Shift'] })
-    await expect(page.getByText('2 selected')).toBeVisible()
+    if (hasTouch) {
+      await readme.tap()
+      await expect(notes).not.toBeChecked()
+      await expect(page.getByText('2 selected')).toBeVisible()
+      await notes.tap()
+    } else {
+      await readme.click({ modifiers: ['Shift'] })
+      await expect(notes).toBeChecked()
+    }
+    await expect(page.getByText('3 selected')).toBeVisible()
     await activate(page.getByRole('checkbox', { name: 'Select all listed items' }))
-    await expect(page.getByText('2 selected')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Selection actions' })).toBeHidden()
 
     await activate(page.getByRole('switch', { name: 'Show versions' }))
     await expect(page.getByRole('checkbox', { name: 'Select readme.md version v1-old' })).toBeVisible()
-    await expect(page.getByText('Latest')).toHaveCount(1)
+    await expect(page.getByText('Latest')).toHaveCount(2)
     expect(log.some(l => l.startsWith('GET photos/?') && l.includes('versions'))).toBe(true)
   })
 

@@ -82,8 +82,8 @@ separately because it includes a different build-time `servers.json`.
 (default `/opt/pw-browsers`). `test/e2e/serve.mjs` serves `.output/public`
 under `/_gos3/ui/` and mocks `GET /_gos3/info`.
 
-The browser compatibility suite checks the engine, viewport and input mode for each
-profile. It runs the embedded smoke, server management and object browser specs.
+The browser compatibility suite checks the engine, viewport, screen size and input mode
+for each profile. It runs the embedded smoke, server management and object browser specs.
 Phone and tablet profiles use taps for navigation, sign-in and S3 actions.
 Each object browser test starts its own loopback S3 mock to verify bucket creation,
 versioning, browsing, previews, upload and download contents, and bulk deletion.

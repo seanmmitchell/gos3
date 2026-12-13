@@ -1,6 +1,8 @@
 // Servers & discovery E2E against the embedded build: sign-in to the hosting
 // server, adding a server with gos3 auto-detection, and the Discover page.
 // gos3 APIs are mocked with Playwright request interception.
+import { createHash } from 'node:crypto'
+import { AwsClient } from 'aws4fetch'
 import { expect, test } from './actions'
 import type { Page, Route } from '@playwright/test'
 
@@ -36,12 +38,19 @@ async function mockRemote(page: Page, base: string, id: string, name: string) {
 
 test.describe('servers & discovery (embedded build)', () => {
   test('signs in to the hosting server and explains a wrong secret', async ({ page, activate }) => {
-    let accept = false
+    const account = new AwsClient({ accessKeyId: 'AK', secretAccessKey: 'right', service: 's3', region: 'us-east-1' })
     await page.route('**/_gos3/admin/v1/whoami', async (route) => {
-      if (!accept) {
+      // Compare the signed mock request at its own timestamp, including retries.
+      const request = route.request()
+      const datetime = await request.headerValue('x-amz-date')
+      const expected = await account.sign(request.url(), {
+        headers: { Accept: 'application/json', 'X-Amz-Content-Sha256': createHash('sha256').digest('hex') },
+        aws: { datetime: datetime ?? undefined }
+      })
+      if (!datetime || await request.headerValue('authorization') !== expected.headers.get('authorization')) {
         return route.fulfill({ status: 401, json: { error: { code: 'Unauthenticated', message: 'SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided.' } } })
       }
-      const origin = new URL(route.request().url()).origin
+      const origin = new URL(request.url()).origin
       return route.fulfill({
         status: 200,
         json: {
@@ -65,7 +74,6 @@ test.describe('servers & discovery (embedded build)', () => {
     await activate(page.getByRole('button', { name: 'Sign in', exact: true }))
     await expect(page.getByRole('alert').filter({ hasText: 'Wrong secret key' })).toBeVisible()
 
-    accept = true
     await page.getByLabel('Secret access key', { exact: true }).fill('right')
     await activate(page.getByRole('button', { name: 'Sign in', exact: true }))
     await expect(page).toHaveURL(/\/_gos3\/ui\/servers\/this-server$/)
