@@ -6,7 +6,7 @@
 // read-only and 403 states).
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { defineComponent, h, nextTick, type Component } from 'vue'
 import { UApp } from '#components'
 import type { BucketEncryptionProvider, BucketSnapshots, Capabilities, Info, Job, ResticInfo, WhoAmI } from '~/types/admin'
@@ -88,8 +88,9 @@ interface FakeOptions {
   snapshotsError?: string
 }
 
-/** Requests that wait until the test opens them (set a gate after the first load). */
+/** Requests that wait until the test opens their gate. */
 interface Gates {
+  provider?: Promise<void>
   jobs?: Promise<void>
   snapshots?: Promise<void>
 }
@@ -146,6 +147,7 @@ function fakeServer(caps: Partial<Capabilities>, opts: FakeOptions = {}) {
     if (p === '/buckets/photos/jobs' && opts.bucketJobsDenied) return json({ error: { code: 'AccessDenied', message: 'admin:GetJob denied' } }, 403)
     if (p === '/buckets/photos/jobs') return json({ jobs: jobs.filter(j => j.labels?.source === 'photos' || j.labels?.bucket === 'photos') })
     if (p === '/buckets/photos/encryption-provider') {
+      if (gates.provider && req.method === 'GET') await gates.provider
       if (req.method === 'PUT') provider = { ...provider, ...JSON.parse(body) }
       return json(provider)
     }
@@ -368,11 +370,18 @@ describe('ResticTab', () => {
   const ALL: Partial<Capabilities> = { admin: true, manageSnapshots: true, runSnapshots: true, restoreSnapshots: true, revealResticCredentials: true, manageJobs: true, viewJobs: true }
 
   it('shows the archive, the recovery repositories and the snapshots', async () => {
-    fakeServer(ALL)
+    // Exercise the case where the snapshot list loads before the archive setting.
+    const { gates } = fakeServer(ALL)
+    const provider = gate()
+    gates.provider = provider.promise
+    onTestFinished(provider.open)
     await connect()
     const { w } = await mountInApp(ResticTab, { bucket: 'photos' })
+    onTestFinished(() => w.unmount())
     await vi.waitFor(() => expect(w.find('[data-testid="snapshot-list"]').exists(), w.text()).toBe(true))
-    expect(w.find('[data-testid="archive-scope"]').text()).toBe('Archiving every write')
+    provider.open()
+    await vi.waitFor(() => expect(w.find('[data-testid="archive-scope"]').text()).toBe('Archiving every write'))
+    await vi.waitFor(() => expect(w.find('[data-testid="restic-repo-archive-default"]').exists()).toBe(true))
     expect(w.find('[data-testid="archive-cost"]').exists()).toBe(true)
     const repo = w.find('[data-testid="restic-repo-archive-default"]')
     expect(repo.text()).toContain('/data/.gos3/restic/b1')
@@ -401,13 +410,13 @@ describe('ResticTab', () => {
     const cli = w.find('[data-testid="restic-cli"]').text()
     expect(cli).toContain("gos3 restic env --bucket 'photos' --shell 'powershell' --server 'http://10.9.9.4:9000'")
     expect(cli).toContain("--config '/etc/gos3/gos3.yaml'")
-    w.unmount()
   })
 
   it('reveals the credentials once, after confirming', async () => {
     const { seen } = fakeServer(ALL)
     await connect()
     const { w } = await mountInApp(ResticTab, { bucket: 'photos' })
+    onTestFinished(() => w.unmount())
     await vi.waitFor(() => expect(w.find('[data-testid="restic-repo-archive-default"]').exists()).toBe(true))
     await w.find('[data-testid="restic-repo-archive-default"]').findAll('button').find(b => b.text() === 'Reveal credentials…')!.trigger('click')
     await vi.waitFor(() => expect(page()).toContain('Reveal the repository password?'))
@@ -422,7 +431,6 @@ describe('ResticTab', () => {
     expect(snippet()).toContain('RESTIC_PASSWORD=')
     ;(document.body.querySelector('[data-testid="show-secrets"]') as HTMLButtonElement).click()
     await vi.waitFor(() => expect(snippet()).toContain("export RESTIC_PASSWORD='s3cr3t'\\''pw'"))
-    w.unmount()
   })
 
   it('turns the archive on after confirming its cost', async () => {
@@ -627,6 +635,7 @@ describe('ResticCredentialsModal', () => {
       env: { AWS_ACCESS_KEY_ID: 'AKIAX', AWS_SECRET_ACCESS_KEY: 'secret-2' }, options: ['s3.region=eu-central-1']
     }
     const w = await mountSuspended(ResticCredentialsModal, { props: { bucket: 'photos', credentials, tags: RESTIC_INFO.tags, server: 'http://10.9.9.4:9000' }, attrs: { open: true } })
+    onTestFinished(() => w.unmount())
     await flushPromises()
     const shown = () => document.body.querySelector('[data-testid="restic-credentials"]')!.textContent!
     expect(shown()).not.toContain('pw-1')
@@ -639,7 +648,6 @@ describe('ResticCredentialsModal', () => {
     ;(document.body.querySelector('[data-testid="show-secrets"]') as HTMLButtonElement).click()
     await vi.waitFor(() => expect(shown()).toContain('secret-2'))
     expect(document.body.querySelector('[data-testid="restic-credentials-snippet"]')!.textContent).toContain('export RESTIC_PASSWORD=pw-1')
-    w.unmount()
   })
 })
 
