@@ -719,7 +719,7 @@ func (c *Client) ListObjectsV2(ctx context.Context, bucket string, in ListInput)
 			Prefix string `xml:"Prefix"`
 		} `xml:"CommonPrefixes"`
 	}
-	if err := decodeXML("ListObjectsV2", resp, &x); err != nil {
+	if err := decodeList("ListObjectsV2", resp, &x, in.MaxKeys); err != nil {
 		return ListOutput{}, err
 	}
 	decode := func(s string) (string, error) {

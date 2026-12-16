@@ -43,10 +43,22 @@ type versionEntry struct {
 	StorageClass string `xml:"StorageClass"`
 }
 
-// listVersionsResult is the ListObjectVersions answer. The known scalar
-// children are named so that Entries (",any") receives the <Version> and
-// <DeleteMarker> elements, and whatever else a service adds, in document
-// order; decoding them into two slices would lose their interleaving.
+// versionEntries keeps versions and delete markers interleaved without
+// allocating a version record for every unknown provider extension.
+type versionEntries []versionEntry
+
+func (entries *versionEntries) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	if start.Name.Local != "Version" && start.Name.Local != "DeleteMarker" {
+		return d.Skip()
+	}
+	var entry versionEntry
+	if err := d.DecodeElement(&entry, &start); err != nil {
+		return err
+	}
+	*entries = append(*entries, entry)
+	return nil
+}
+
 type listVersionsResult struct {
 	Name                string `xml:"Name"`
 	Prefix              string `xml:"Prefix"`
@@ -61,7 +73,7 @@ type listVersionsResult struct {
 	CommonPrefixes      []struct {
 		Prefix string `xml:"Prefix"`
 	} `xml:"CommonPrefixes"`
-	Entries []versionEntry `xml:",any"`
+	Entries versionEntries `xml:",any"`
 }
 
 // urlDecoder returns the decoding of encoding-type=url values: the
@@ -106,7 +118,7 @@ func (c *Client) ListObjectVersions(ctx context.Context, bucket string, in Versi
 		return VersionListOutput{}, err
 	}
 	var x listVersionsResult
-	if err := decodeXML("ListObjectVersions", resp, &x); err != nil {
+	if err := decodeList("ListObjectVersions", resp, &x, in.MaxKeys); err != nil {
 		return VersionListOutput{}, err
 	}
 	decode := urlDecoder("ListObjectVersions", x.EncodingType)
@@ -201,7 +213,7 @@ func (c *Client) ListMultipartUploads(ctx context.Context, bucket string, in Lis
 			Initiated string `xml:"Initiated"`
 		} `xml:"Upload"`
 	}
-	if err := decodeXML("ListMultipartUploads", resp, &x); err != nil {
+	if err := decodeList("ListMultipartUploads", resp, &x, in.MaxUploads); err != nil {
 		return ListUploadsOutput{}, err
 	}
 	decode := urlDecoder("ListMultipartUploads", x.EncodingType)
@@ -264,7 +276,7 @@ func (c *Client) ListParts(ctx context.Context, bucket, key, uploadID string, ma
 			LastModified string `xml:"LastModified"`
 		} `xml:"Part"`
 	}
-	if err := decodeXML("ListParts", resp, &x); err != nil {
+	if err := decodeList("ListParts", resp, &x, max); err != nil {
 		return ListPartsOutput{}, err
 	}
 	out := ListPartsOutput{IsTruncated: x.IsTruncated, NextPartNumberMarker: x.NextPartNumberMarker}
