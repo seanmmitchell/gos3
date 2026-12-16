@@ -212,6 +212,7 @@ func markerInfo(bucket, key string, e s3client.ObjectAttrs) storage.ObjectInfo {
 // the remote's version listing. ok is false when the key has no such
 // version (or delete marker).
 func (s *Store) listVersion(ctx context.Context, t *target, key, vid string) (e s3client.ObjectAttrs, ok bool, err error) {
+	var markers versionMarkers
 	in := s3client.VersionListInput{Prefix: key}
 	if vid == "" {
 		in.MaxKeys = 1
@@ -237,7 +238,9 @@ func (s *Store) listVersion(ctx context.Context, t *target, key, vid string) (e 
 		if !page.IsTruncated || page.NextKeyMarker == "" {
 			return e, false, nil
 		}
-		in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
+		if !markers.advance(&in, page) {
+			return e, false, s.remoteErr("ListObjectVersions", t, key, bucketOp, errors.New("remote repeated version marker"))
+		}
 	}
 }
 

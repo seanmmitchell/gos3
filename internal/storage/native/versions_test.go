@@ -920,3 +920,30 @@ func TestWalkRejectsRepeatedToken(t *testing.T) {
 		t.Fatalf("walk: %v, %d requests", err, calls.Load())
 	}
 }
+
+func TestWalkVersionMarkerCycle(t *testing.T) {
+	var calls atomic.Int32
+	h := newHarness(t, s3clienttest.Options{Wrap: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Has("versions") && r.URL.Query().Get("prefix") == "probe" {
+				n := calls.Add(1)
+				if n > 3 {
+					io.WriteString(w, "<ListVersionsResult/>")
+					return
+				}
+				id := []string{"A", "B", "A"}[n-1]
+				fmt.Fprintf(w, "<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>probe/key</NextKeyMarker><NextVersionIdMarker>%s</NextVersionIdMarker></ListVersionsResult>", id)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}}, nil)
+	h.mk("b", storage.CreateBucketOptions{})
+	if err := h.SetBucketVersioning(t.Context(), "b", storage.VersioningEnabled); err != nil {
+		t.Fatal(err)
+	}
+	err := h.WalkVersions(t.Context(), "b", "probe", "", "", func(storage.ObjectInfo) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "repeated") || calls.Load() != 3 {
+		t.Fatalf("walk: %v, %d requests", err, calls.Load())
+	}
+}
