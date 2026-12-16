@@ -310,9 +310,9 @@ How it fits together:
   (`/data/.gos3/settings.json`) and override the ConfigMap from then on (see
   [configuration.md](configuration.md#runtime-settings-settingsjson)).
 - **NetworkPolicy** (`networkpolicy.yaml`, not applied by default): only
-  the Ingress controller's namespace, a `monitoring` namespace and the gos3
+  the ingress-nginx controllers, Prometheus in `monitoring` and the gos3
   pods themselves may connect to port 9000. Without a policy, every pod in
-  the cluster can reach the S3 and admin APIs. Adjust the namespace labels,
+  the cluster can reach the S3 and admin APIs. Adjust the namespace and pod labels,
   then uncomment it in `kustomization.yaml`; it needs a CNI that enforces
   NetworkPolicy.
 - Metrics: Prometheus cannot sign requests. Either set `metrics.public: true`
@@ -321,12 +321,10 @@ How it fits together:
 - An Ingress in front of the Service must allow large bodies and must not
   buffer them (see the nginx settings below). The host it serves must be the
   host clients sign; set `trust_proxy_headers: true` in the ConfigMap, and
-  `trusted_proxies` to the Ingress controller pods' addresses so requests
-  that bypass the Ingress cannot forge their address. Listing the whole pod
-  CIDR is simpler but lets every pod in it choose its own `aws:SourceIp`;
-  do that only when a NetworkPolicy allows nothing but the Ingress
-  controller to reach gos3, or when no policy relies on in-cluster source
-  addresses.
+  `trusted_proxies` to the controller pod IPs or a dedicated controller
+  CIDR. Keep these addresses current as pods move. The example policy also
+  admits Prometheus and gos3 pods on the same port. Trusting the whole pod
+  CIDR would let those pods forge `aws:SourceIp` and `aws:SecureTransport`.
 - **Host names.** gos3 knows its pod's headless DNS name
   (`GOS3_PUBLIC_URL`), IP addresses and `localhost`; for any other `Host`
   the web UI and anonymous reads answer `421` / `403`. List the Ingress host

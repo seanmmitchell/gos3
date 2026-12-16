@@ -28,12 +28,11 @@ data:
       # Behind an Ingress / reverse proxy: honour X-Forwarded-For /
       # X-Forwarded-Proto, but only from the Ingress controller. The client is
       # the rightmost X-Forwarded-For entry that is not one of these
-      # addresses. A whole pod network lets every pod in it choose its own
-      # aws:SourceIp: use it only when a NetworkPolicy lets nothing but the
-      # Ingress controller reach gos3 (networkpolicy.yaml is an example; see
-      # docs/deployment.md).
+      # addresses. List controller IPs or a controller-only CIDR.
+      # The example NetworkPolicy also admits Prometheus and gos3 pods.
+      # Trusting the pod network would let them forge aws:SourceIp.
       trust_proxy_headers: false
-      # trusted_proxies: ["10.244.0.0/16"]
+      # trusted_proxies: ["10.244.1.12", "10.244.2.15"]
     storage:
       backend: fs
       path: /data
