@@ -608,6 +608,7 @@ func TestBucketLifecycleRaw(t *testing.T) {
 		name, body string
 		code       string
 	}{
+		{"expanded past storage limit", "<LifecycleConfiguration>" + strings.Repeat("<Rule><Prefix>"+strings.Repeat("\n", 1024)+"</Prefix><Status>Enabled</Status><Expiration><Days>1</Days></Expiration></Rule>", 1000) + "</LifecycleConfiguration>", "MaxMessageLengthExceeded"},
 		{"no filter", `<LifecycleConfiguration><Rule><Status>Enabled</Status><Expiration><Days>1</Days></Expiration></Rule></LifecycleConfiguration>`, "MalformedXML"},
 		{"bad status", `<LifecycleConfiguration><Rule><Filter/><Status>On</Status><Expiration><Days>1</Days></Expiration></Rule></LifecycleConfiguration>`, "MalformedXML"},
 		{"zero days", `<LifecycleConfiguration><Rule><Filter/><Status>Enabled</Status><Expiration><Days>0</Days></Expiration></Rule></LifecycleConfiguration>`, "InvalidArgument"},

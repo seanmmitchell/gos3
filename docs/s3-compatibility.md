@@ -354,7 +354,7 @@ ListObjectsV2, ListParts and GetObjectAttributes.
 | `max-keys`, DeleteObjects keys | 1000 |
 | DeleteObjects request body | 6,454,096 bytes (1000 keys of 1024 bytes that all need escaping, with version IDs and ETags) |
 | CompleteMultipartUpload request body | 2,564,096 bytes (10000 parts with an ETag and a SHA-256 checksum) |
-| Other request bodies | 1 MiB for bucket configuration documents (lifecycle 2 MiB, policy 20 KiB, ACL 64 KiB), 64 KiB for object tagging, ACL, retention and legal hold |
+| Other request bodies | 1 MiB for bucket configuration documents (lifecycle 2 MiB for both the request and the stored XML after escaping and rule ID generation, policy 20 KiB, ACL 64 KiB), 64 KiB for object tagging, ACL, retention and legal hold |
 | Presigned URL lifetime | 7 days |
 | Bucket policy size | 20 KiB |
 
