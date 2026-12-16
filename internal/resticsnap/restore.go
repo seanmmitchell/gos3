@@ -192,6 +192,9 @@ func (r restoreRunner) Validate(ctx context.Context, raw json.RawMessage) (json.
 		return nil, nil, invalidSpec("configs %q: want %q or %q", spec.Configs, configsSafe, configsNone)
 	}
 	if c := spec.Target.Create; c != nil {
+		if c.RemoteBucket != "" && !copier.ValidBucketName(c.RemoteBucket) {
+			return nil, nil, invalidSpec("invalid target.create.remoteBucket %q", c.RemoteBucket)
+		}
 		switch storage.BucketKind(c.Kind) {
 		case "", storage.BucketKindNative, storage.BucketKindWrapped:
 		default:
