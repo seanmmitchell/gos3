@@ -128,6 +128,9 @@ export function formatPolicy(doc: PolicyDocument | unknown): string {
 export type TemplateParam = 'bucket' | 'cidr' | 'users' | 'policies' | 'backings'
 
 export interface PolicyTemplateParams {
+  changeAcl?: boolean
+  changeTags?: boolean
+  changeLock?: boolean
   bucket?: string
   cidr?: string
   /** User name or pattern (wildcards allowed), e.g. team-*. */
@@ -306,6 +309,15 @@ function doc(...statements: PolicyStatement[]): PolicyDocument {
 // Grant changes to ACLs, tags, retention and legal holds separately.
 const objectReadWrite = ['s3:GetObject', 's3:GetObjectVersion', 's3:GetObjectTagging', 's3:GetObjectVersionTagging', 's3:GetObjectAttributes', 's3:PutObject', 's3:DeleteObject', 's3:DeleteObjectVersion', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts']
 
+function objectActions(p: PolicyTemplateParams) {
+  return [
+    ...objectReadWrite,
+    ...(p.changeAcl ? ['s3:PutObjectAcl', 's3:PutObjectVersionAcl'] : []),
+    ...(p.changeTags ? ['s3:PutObjectTagging', 's3:PutObjectVersionTagging', 's3:DeleteObjectTagging', 's3:DeleteObjectVersionTagging'] : []),
+    ...(p.changeLock ? ['s3:PutObjectRetention', 's3:PutObjectLegalHold'] : [])
+  ]
+}
+
 export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
   {
     id: 'readonly-bucket',
@@ -327,8 +339,8 @@ export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
     description: 'List, read, upload and delete objects and versions in one bucket. Grant ACL, tag and object lock changes separately.',
     params: ['bucket'],
     required: ['bucket'],
-    build: ({ bucket }) => {
-      const b = bucketOrAll(bucket)
+    build: (p) => {
+      const b = bucketOrAll(p.bucket)
       return doc(
         {
           Sid: 'ListBucket',
@@ -339,7 +351,7 @@ export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
         {
           Sid: 'ReadWriteObjects',
           Effect: 'Allow',
-          Action: [...objectReadWrite],
+          Action: objectActions(p),
           Resource: [s3Arn(b, '*')]
         }
       )
@@ -351,8 +363,8 @@ export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
     description: 'Each user may only use objects under <bucket>/<their user name>/ (${aws:username}). Listing shows the top level (folder names only, with delimiter "/") and everything under the user\'s own folder.',
     params: ['bucket'],
     required: ['bucket'],
-    build: ({ bucket }) => {
-      const b = bucketOrAll(bucket)
+    build: (p) => {
+      const b = bucketOrAll(p.bucket)
       return doc(
         { Sid: 'BucketLocation', Effect: 'Allow', Action: ['s3:GetBucketLocation'], Resource: [s3Arn(b)] },
         // The top level only one level deep (delimiter "/"): folder names,
@@ -376,7 +388,7 @@ export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
         {
           Sid: 'OwnObjects',
           Effect: 'Allow',
-          Action: [...objectReadWrite],
+          Action: objectActions(p),
           Resource: [s3Arn(b, '${aws:username}/*')]
         }
       )

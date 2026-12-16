@@ -14,13 +14,21 @@ const users = ref('')
 const policies = ref('')
 const backings = ref('')
 const touched = ref(false)
+const changeAcl = ref(false)
+const changeTags = ref(false)
+const changeLock = ref(false)
 
 const items = IAM_POLICY_TEMPLATES.map(t => ({ label: t.label, value: t.id, description: t.description }))
 const template = computed(() => IAM_POLICY_TEMPLATES.find(t => t.id === templateId.value)!)
-const params = computed(() => ({ bucket: bucket.value.trim(), cidr: cidr.value.trim(), users: users.value.trim(), policies: policies.value.trim(), backings: backings.value.trim() }))
+const params = computed(() => ({ changeAcl: changeAcl.value, changeTags: changeTags.value, changeLock: changeLock.value, bucket: bucket.value.trim(), cidr: cidr.value.trim(), users: users.value.trim(), policies: policies.value.trim(), backings: backings.value.trim() }))
 const errors = computed(() => templateParamErrors(template.value, params.value))
 
-watch(templateId, () => (touched.value = false))
+watch(templateId, () => {
+  touched.value = false
+  changeAcl.value = false
+  changeTags.value = false
+  changeLock.value = false
+})
 
 function apply() {
   touched.value = true
@@ -94,6 +102,12 @@ function apply() {
         <UButton icon="i-lucide-wand-sparkles" label="Apply template" color="neutral" variant="outline" @click="apply" />
       </div>
     </div>
+    <fieldset v-if="templateId === 'readwrite-bucket' || templateId === 'prefix-per-user'" class="flex flex-wrap gap-3">
+      <legend class="mb-2 text-sm font-medium">Additional permissions</legend>
+      <UCheckbox v-model="changeAcl" label="Change object ACLs" />
+      <UCheckbox v-model="changeTags" label="Edit object tags" />
+      <UCheckbox v-model="changeLock" label="Set retention and legal holds" />
+    </fieldset>
     <p class="text-xs text-muted">
       {{ template.description }}
     </p>
