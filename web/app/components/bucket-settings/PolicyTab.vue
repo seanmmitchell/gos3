@@ -59,10 +59,14 @@ function addTemplate() {
   templateTouched.value = true
   if (templateUserError.value) return
   const hadPolicy = !!text.value.trim()
-  text.value = applyBucketTemplate(text.value, templateId.value, props.bucket, { user: templateUser.value.trim() })
+  let replaced = false
+  text.value = applyBucketTemplate(text.value, templateId.value, props.bucket, {
+    user: templateUser.value.trim(),
+    onReplace: () => { replaced = true }
+  })
   templateTouched.value = false
   toast.add({
-    title: hadPolicy ? 'Template statements added' : 'Template applied',
+    title: replaced ? 'Existing template statements updated' : hadPolicy ? 'Template statements added' : 'Template applied',
     description: 'Review the policy, then save.',
     color: 'success',
     icon: 'i-lucide-circle-check'
@@ -167,7 +171,7 @@ async function reset() {
           </div>
         </div>
         <p class="text-xs text-muted">
-          {{ template.description }} Statements are added to the current policy (same Sid = replaced).
+          {{ template.description }} Reapplying a template updates its statements. User grants are matched by user.
         </p>
       </div>
 

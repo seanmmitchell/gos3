@@ -89,9 +89,9 @@ export function bucketPolicyTemplate(id: BucketPolicyTemplateId, bucket: string,
 /**
  * Applies a template to the current editor text: when the current text is a
  * valid policy, the template statements are appended (statements with the
- * same Sid are replaced); otherwise the template replaces the text.
+ * same Sid and principal are replaced); otherwise the template replaces the text.
  */
-export function applyBucketTemplate(currentText: string, id: BucketPolicyTemplateId, bucket: string, opts: { user?: string } = {}): string {
+export function applyBucketTemplate(currentText: string, id: BucketPolicyTemplateId, bucket: string, opts: { user?: string, onReplace?: () => void } = {}): string {
   const tpl = bucketPolicyTemplate(id, bucket, opts)
   let current: PolicyDocument | undefined
   try {
@@ -105,7 +105,29 @@ export function applyBucketTemplate(currentText: string, id: BucketPolicyTemplat
   }
   if (!current) return formatPolicy(tpl)
   const existing = Array.isArray(current.Statement) ? current.Statement : [current.Statement as unknown as PolicyStatement]
+  // Legacy Sids omit punctuation. Reserve a distinct suffix when a
+  // different principal already owns that Sid, including on reapply.
+  if (id === 'user-readonly') {
+    for (const statement of tpl.Statement) {
+      const base = statement.Sid
+      if (!base) continue
+      const family = new RegExp('^' + base + '(?:-[0-9]+)?$')
+      const match = existing.find(s => s.Sid && family.test(s.Sid)
+        && JSON.stringify(s.Principal) === JSON.stringify(statement.Principal)
+        && !existing.some(other => other.Sid === s.Sid && other !== s))
+      if (match?.Sid) {
+        statement.Sid = match.Sid
+        continue
+      }
+      let suffix = 1
+      for (;;) {
+        if (!existing.some(s => s.Sid === statement.Sid)) break
+        statement.Sid = `${base}-${++suffix}`
+      }
+    }
+  }
   const newSids = new Set(tpl.Statement.map(s => s.Sid).filter(Boolean))
   const kept = existing.filter(s => !s.Sid || !newSids.has(s.Sid))
+  if (kept.length < existing.length) opts.onReplace?.()
   return formatPolicy({ ...current, Version: current.Version ?? POLICY_VERSION, Statement: [...kept, ...tpl.Statement] })
 }
