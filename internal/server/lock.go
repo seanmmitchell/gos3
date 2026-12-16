@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/seanmmitchell/gos3/internal/filelock"
 )
 
 // LockFileName is the file in the system directory that a running server
 // holds an exclusive lock on.
 const LockFileName = "lock"
-
-// errLocked is returned by lockFile when another process holds the lock.
-var errLocked = errors.New("locked by another process")
 
 // lockSystemDir takes an exclusive lock on <systemDir>/lock so that only one
 // gos3 process uses a data directory at a time, whatever the backend: with
@@ -21,8 +20,8 @@ var errLocked = errors.New("locked by another process")
 // returned file is closed (or the process exits).
 func lockSystemDir(systemDir string) (*os.File, error) {
 	path := filepath.Join(systemDir, LockFileName)
-	f, err := lockFile(path)
-	if errors.Is(err, errLocked) {
+	f, err := filelock.Open(path)
+	if errors.Is(err, filelock.ErrLocked) {
 		return nil, fmt.Errorf("data directory %s is in use (is another gos3 using this data directory?)", filepath.Dir(systemDir))
 	}
 	if err != nil {
