@@ -280,6 +280,39 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
+func TestConfigPrintSavedBackings(t *testing.T) {
+	clearEnv(t)
+	cfg := config.Default()
+	cfg.Storage.Path = t.TempDir()
+	file := filepath.Join(cfg.Storage.Path, "static.yaml")
+	if err := os.WriteFile(file, []byte("storage:\n  backings:\n    - name: static1\n      backend: memory\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.BackingsPath()), 0700); err != nil {
+		t.Fatal(err)
+	}
+	saved := []byte(`{"backings":[{"name":"cold","backend":"memory"}],"defaultBacking":"cold"}`)
+	if err := os.WriteFile(cfg.BackingsPath(), saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"config", "print", "--config", file, "--data", cfg.Storage.Path}
+	for _, jsonMode := range []bool{false, true} {
+		if jsonMode {
+			args = append(args, "--json")
+		}
+		code, out, stderr := runCmd(t, args...)
+		if code != 0 || strings.Contains(out, "static1") || strings.Count(out, "cold") < 2 || (!jsonMode && !strings.Contains(out, cfg.BackingsPath())) {
+			t.Fatalf("saved backing missing: %d %s %s", code, out, stderr)
+		}
+	}
+	if err := os.WriteFile(cfg.BackingsPath(), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := runCmd(t, args...); code == 0 || !strings.Contains(stderr, "invalid backing settings") {
+		t.Fatalf("bad overlay: %d %s", code, stderr)
+	}
+}
+
 // TestConfigPrintAppliesSettingsFile checks that `config print` shows the
 // runtime settings saved in <data>/.gos3/settings.json, which the server
 // lays over flags and variables, and names the configured values they

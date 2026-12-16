@@ -31,10 +31,11 @@ gos3 serve -h                   # flags
 ```
 
 `gos3 config print` takes the configuration flags of `gos3 serve`, so you can check what
-a command line would produce. When management is enabled and `<data>/.gos3/settings.json` exists, it
-lays that file over the result (defaults < file < env < flags <
-settings.json), as the server does, and lists the configured values it
-overrides. Unknown YAML keys are an error, reported with
+a command line would produce. With management enabled, it applies saved
+files in `<data>/.gos3/` in server order (defaults < file < env < flags <
+backings.json < settings.json). Saved backings replace the configured
+backing list and default. An invalid backing file stops the command.
+The YAML header lists the configured values that settings.json overrides. Unknown YAML keys are an error, reported with
 their line number (for example `line 3: unknown key "adress" in section "server"`).
 Validation errors name the YAML key, for example
 `cors.allowed_origins[1]: must not contain a path...`.
