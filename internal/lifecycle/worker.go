@@ -473,7 +473,7 @@ func (p *pass) markerRule(dm *storage.ObjectInfo) *compiledRule {
 
 // noncurrentRule returns the first rule whose NoncurrentVersionExpiration
 // applies to o, a noncurrent version that became noncurrent at since (the
-// LastModified of the next newer version) and has newer noncurrent versions
+// effective creation time of the next newer version) and has newer noncurrent versions
 // that are newer than it.
 func (p *pass) noncurrentRule(o *storage.ObjectInfo, since time.Time, newer int) *compiledRule {
 	for _, r := range p.rules {
@@ -620,7 +620,7 @@ type keyState struct {
 	// seen counts the versions walked so far (cur included), remaining
 	// those of them not deleted.
 	seen, remaining int
-	// prevModified is the LastModified of the last version walked: the
+	// prevModified is the local effective time of the last version walked: the
 	// time the next (older) one became noncurrent.
 	prevModified time.Time
 	// null is the key's null version when it is protected by object lock
@@ -637,7 +637,7 @@ func (p *pass) version(ctx context.Context, ks *keyState, o *storage.ObjectInfo)
 		// Walks start at key boundaries, so the first version is the
 		// latest; anything else means the key changed under us. It will
 		// be handled by the next pass.
-		*ks = keyState{key: o.Key, ok: o.IsLatest, cur: *o, seen: 1, remaining: 1, prevModified: o.LastModified}
+		*ks = keyState{key: o.Key, ok: o.IsLatest, cur: *o, seen: 1, remaining: 1, prevModified: successorTime(o)}
 		p.noteNull(ks, o)
 		return
 	}
@@ -658,7 +658,7 @@ func (p *pass) version(ctx context.Context, ks *keyState, o *storage.ObjectInfo)
 	since, newer := ks.prevModified, ks.seen-1
 	ks.seen++
 	ks.remaining++
-	ks.prevModified = o.LastModified
+	ks.prevModified = successorTime(o)
 	p.noteNull(ks, o)
 	r := p.noncurrentRule(o, since, newer)
 	if r == nil {
@@ -863,7 +863,7 @@ func (p *pass) expireNoncurrent(ctx context.Context, v *storage.ObjectInfo, r *c
 		if newer[count-1].IsLatest {
 			count--
 		}
-		if !p.noncurrentDue(r, newer[0].LastModified, count) {
+		if !p.noncurrentDue(r, successorTime(&newer[0]), count) {
 			return errSkip
 		}
 		if Protected(fresh, p.now) {
@@ -1014,4 +1014,13 @@ func (p *pass) fail(action string, o *storage.ObjectInfo, err error) {
 func (p *pass) protected(o *storage.ObjectInfo, r *compiledRule) {
 	p.w.log.Debug("lifecycle: version protected by object lock", "bucket", p.bucket.Name, "key", o.Key,
 		"versionId", o.VersionID, "legalHold", o.LegalHold, "retainUntil", o.RetainUntil, "rule", r.ID)
+}
+
+// An imported modification time may predate the version it supersedes.
+// Preserve the conservative delay for future-dated successors.
+func successorTime(o *storage.ObjectInfo) time.Time {
+	if o.ImportedAt.After(o.LastModified) {
+		return o.ImportedAt
+	}
+	return o.LastModified
 }

@@ -400,7 +400,7 @@ func (b *Bucket[P]) Import(key string, info storage.ObjectInfo, c Content[P]) (s
 	if !info.DeleteMarker {
 		v.Meta = CloneMeta(info.ObjectMeta)
 	}
-	v.Stamp, _ = b.stamp()
+	v.Stamp, v.ImportedAt = b.stamp()
 	ch := Change[P]{Key: key, Added: v}
 	if obj, ok := b.objects.Get(key); ok {
 		if i := obj.indexByID(v.ID); i >= 0 {

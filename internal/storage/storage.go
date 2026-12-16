@@ -245,6 +245,9 @@ type ObjectInfo struct {
 	DeleteMarker bool
 	Size         int64
 	LastModified time.Time
+	// ImportedAt is assigned locally when importing an object or delete
+	// marker. Zero for ordinary writes and older records.
+	ImportedAt time.Time `json:"-"`
 	// Compression is the algorithm the backend stored the data with (see
 	// CompressingBackend; "" = stored as is). It is set by the backend
 	// and transparent to readers: Size and OpenObject are always about

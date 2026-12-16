@@ -383,13 +383,12 @@ See the doc comments in `storage.go`. Key points:
   foreign ID; lookups by such IDs fall back to scanning the key's versions.
   Every mutation computes its exact effect as an `index.Change`, which is
   what makes the index journalable for s3store.
-- Compression: see [Compression](#compression). A compressed fs version
-  record uses record format 4 (format 3 plus the algorithm and the stored
-  size); uncompressed records stay format 3, so databases without
-  compressed objects remain readable by older builds. An encrypted version
-  record uses record format 5 (format 4 plus `ObjectMeta.Encryption`,
-  compressed or not), which builds before object encryption cannot read
-  (rollback: [operations.md](operations.md#upgrades)).
+- Compression: see [Compression](#compression). Ordinary fs writes use format 3,
+  compressed writes use format 4 and encrypted writes use format 5.
+  Newly imported versions and delete markers use format 6 to retain
+  their local insertion time, including when stored uncompressed.
+  Older builds reject formats they do not understand. See the
+  [rollback guidance](operations.md#upgrades).
 - `s3store` (a gos3 store in a remote bucket, [`docs/backings.md`](backings.md)):
   a full `storage.Backend` implementing every optional extension fs and
   memory implement, with everything under `P = <bucket>/<prefix>` of one

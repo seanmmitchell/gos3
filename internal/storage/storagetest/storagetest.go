@@ -89,6 +89,9 @@ type Options struct {
 	// versions of keyMarker that are newer than the deleted one, as the
 	// storage.Backend contract allows; skipping a version still fails.
 	OpaqueVersionIDs bool
+	// ReplicaReads allows reads from distinct replicas of the same version.
+	// Their local import times may differ, even for a primary write.
+	ReplicaReads bool
 }
 
 // suite is the configuration shared by all subtests of one run.
@@ -98,6 +101,7 @@ type suite struct {
 	skip    map[string]string
 
 	noControlKeys    bool // Options.NoControlKeys
+	replicaReads     bool
 	opaqueVersionIDs bool // Options.OpaqueVersionIDs
 }
 
@@ -120,6 +124,7 @@ func RunWithOptions(t *testing.T, newBackend Factory, opts Options) {
 		root:             t.Name(),
 		skip:             opts.Skip,
 		noControlKeys:    opts.NoControlKeys,
+		replicaReads:     opts.ReplicaReads,
 		opaqueVersionIDs: opts.OpaqueVersionIDs,
 	}
 	for _, g := range groups() {

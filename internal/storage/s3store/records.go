@@ -88,6 +88,7 @@ type updateRec struct {
 
 // versionRec is an index.Version.
 type versionRec struct {
+	ImportedAt   time.Time           `json:"importedAt,omitzero"`
 	Stamp        uint64              `json:"s"`
 	ID           string              `json:"id"`
 	DeleteMarker bool                `json:"dm,omitempty"`
@@ -110,7 +111,7 @@ type partRec struct {
 func encodeVersion(v *index.Version[blobRef]) *versionRec {
 	r := &versionRec{
 		Stamp: v.Stamp, ID: v.ID, DeleteMarker: v.DeleteMarker, Imported: v.Imported,
-		LastModified: v.LastModified, Size: v.Size, Compression: v.Compression,
+		ImportedAt: v.ImportedAt, LastModified: v.LastModified, Size: v.Size, Compression: v.Compression,
 		StoredSize: v.StoredSize, Data: v.Data,
 	}
 	if !v.DeleteMarker {
@@ -123,7 +124,7 @@ func encodeVersion(v *index.Version[blobRef]) *versionRec {
 func (r *versionRec) version() *index.Version[blobRef] {
 	v := &index.Version[blobRef]{
 		Stamp: r.Stamp, ID: r.ID, DeleteMarker: r.DeleteMarker, Imported: r.Imported,
-		LastModified: r.LastModified, Size: r.Size, Compression: r.Compression,
+		ImportedAt: r.ImportedAt, LastModified: r.LastModified, Size: r.Size, Compression: r.Compression,
 		StoredSize: r.StoredSize, Data: r.Data,
 	}
 	if r.Meta != nil {

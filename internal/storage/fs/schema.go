@@ -84,6 +84,8 @@ import (
 //	                      (native AES256 or restic), compressed or not.
 //	                      Builds that predate it cannot read these records.
 //
+// recordFormatVersionV4 (6) includes a local import timestamp.
+//
 // The format byte also allows switching encodings later without migrating
 // existing values.
 const (
@@ -154,6 +156,7 @@ func (r *bucketRecord) info(name string) storage.BucketInfo {
 
 // versionRecord is the persisted form of one object version or delete marker.
 type versionRecord struct {
+	ImportedAt   time.Time          `json:"importedAt,omitzero"`
 	VersionID    string             `json:"vid"`
 	DeleteMarker bool               `json:"dm,omitempty"`
 	Size         int64              `json:"size"`
@@ -176,6 +179,7 @@ func (r *versionRecord) info(bucket, key string, latest bool) storage.ObjectInfo
 		DeleteMarker: r.DeleteMarker,
 		Size:         r.Size,
 		LastModified: r.LastModified,
+		ImportedAt:   r.ImportedAt,
 	}
 	if !r.DeleteMarker {
 		oi.ObjectMeta = r.Meta
@@ -266,7 +270,7 @@ func decodeRecord(data []byte, v any) error {
 		err = json.Unmarshal(data[1:], v)
 	case recordFormatGob:
 		err = gob.NewDecoder(bytes.NewReader(data[1:])).Decode(v)
-	case recordFormatVersionV1, recordFormatVersionV2, recordFormatVersionV3:
+	case recordFormatVersionV1, recordFormatVersionV2, recordFormatVersionV3, recordFormatVersionV4:
 		r, ok := v.(*versionRecord)
 		if !ok {
 			return fmt.Errorf("%w: version record format for %T", errCorrupt, v)

@@ -385,6 +385,10 @@ The worker applies bucket lifecycle rules (`PutBucketLifecycleConfiguration`):
   current/noncurrent state), still matches the rule (tags, size) and is not
   under retention or legal hold. Objects written, re-tagged or locked during
   a pass are therefore never removed or hidden by it.
+- For noncurrent expiration the clock starts at the later of the next
+  version's modification time and its local import time. This includes
+  imported delete markers. Previously stored versions without a recorded
+  import time retain the modification-time rule.
 - The abort pass handles multipart uploads in batches, so buckets with very
   many pending uploads are never loaded into memory at once.
 
@@ -571,9 +575,12 @@ gos3 versions understand. Such a version starts, but reports their metadata
 as corrupt (`unknown record format`), and listings, lifecycle passes and
 usage counts that reach one of them fail for the whole bucket:
 
-- Compressed versions use record format 4. Roll back to a gos3 version
+- New imports, including imported delete markers, use record format 6 for
+  the local import time. Restore a pre-upgrade backup before rolling back
+  to a build that cannot read these records.
+- Other compressed versions use record format 4. Roll back to a gos3 version
   without compression support only after rewriting them uncompressed.
-- Encrypted versions (SSE-S3 `AES256`, native or restic) use record format
+- Other encrypted versions (SSE-S3 `AES256`, native or restic) use record format
   5. Roll back to a gos3 version without object encryption only after
   removing every encrypted version, current and noncurrent: disable the
   bucket's default encryption, copy each object onto itself with

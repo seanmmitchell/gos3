@@ -634,6 +634,11 @@ func (e *env) wantMeta(what string, want, got storage.ObjectMeta) {
 
 // wantInfo compares two ObjectInfo values field by field (times with Equal).
 func (e *env) wantInfo(what string, want, got storage.ObjectInfo) {
+	if e.suite.replicaReads {
+		// A write on the primary is an import on its replicas. The importer
+		// tests check presence separately for explicitly imported versions.
+		want.ImportedAt = got.ImportedAt
+	}
 	e.t.Helper()
 	var out []string
 	diffValues("", reflect.ValueOf(want), reflect.ValueOf(got), &out)

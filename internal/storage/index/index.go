@@ -69,6 +69,7 @@ type Version[P any] struct {
 	Imported     bool
 	Meta         storage.ObjectMeta
 	LastModified time.Time
+	ImportedAt   time.Time
 	// Size is the size of the content.
 	Size int64
 	// Compression is the algorithm Data is compressed with ("" = none);
@@ -100,6 +101,7 @@ func (v *Version[P]) Info(bucket, key string, isLatest bool) storage.ObjectInfo 
 		DeleteMarker: v.DeleteMarker,
 		Size:         v.Size,
 		LastModified: v.LastModified,
+		ImportedAt:   v.ImportedAt,
 	}
 	if !v.DeleteMarker {
 		oi.ObjectMeta = CloneMeta(v.Meta)
