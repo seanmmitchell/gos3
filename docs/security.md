@@ -247,12 +247,6 @@ neither as `Resource` nor as `NotResource`: an Allow of `"Action": "*"` with
 namespaces it lists; a Deny's applies to everything not listed). The
 UI's capability flags (`GET /whoami`) reflect only unscoped grants.
 
-The console's **Read-write bucket** and **Home folder per user** templates
-grant data access, deletion of versions, multipart operations and tag reads.
-Grant ACL changes, tag writes, retention and legal holds explicitly when
-needed. Revisit policies created from older templates to remove unwanted
-wildcards. Existing policies do not change automatically.
-
 Service-level s3 actions (`s3:ListAllMyBuckets`, requests without a bucket)
 are covered by a statement whose Resource is `*` or an s3 ARN pattern that
 matches every s3 resource: the partition, service, region and account parts
@@ -261,6 +255,12 @@ match `aws`, `s3` and empty (wildcards allowed) and the resource part is only
 `arn:aws:s3:*:*:*`. This holds for Deny as well as Allow, so a Deny on any of
 these also blocks listing buckets. Patterns that match only some buckets
 (`arn:aws:s3:::b*`, `arn:aws:s3:::?`) never cover service-level actions.
+
+The console's **Read-write bucket** and **Home folder per user** templates
+grant data access, deletion of versions, multipart operations and tag reads.
+Grant ACL changes, tag writes, retention and legal holds explicitly when
+needed. Revisit policies created from older templates to remove unwanted
+wildcards. Existing policies do not change automatically.
 
 The IAM state is kept in memory and rewritten on every change, so a
 delegated administrator cannot grow it without bound: there are at most
