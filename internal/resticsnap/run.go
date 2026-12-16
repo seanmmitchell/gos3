@@ -298,6 +298,14 @@ func (r *snapRun) run(ctx context.Context) (err error) {
 		return err
 	}
 	r.stage = stagePath(root, r.loc.Repository, r.bucketID, r.bucket)
+	// A legacy auxiliary stage used the bucket name as its directory.
+	// Retire the old path before replacing the scheduler's only reference.
+	if old := s.stateOf(r.bucket).Stage; old != "" && old != r.stage {
+		s.removeStage(r.bucket)
+		if s.stateOf(r.bucket).Stage != "" {
+			return fmt.Errorf("%w: previous snapshot stage is still in use", jobs.ErrConflict)
+		}
+	}
 	lock := s.stageLock(r.stage)
 	lock.Lock()
 	defer lock.Unlock()

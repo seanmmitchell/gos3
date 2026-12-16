@@ -62,3 +62,27 @@ func TestAuxRepositoryIncarnation(t *testing.T) {
 		t.Fatalf("old snapshot: %+v %v", list, err)
 	}
 }
+
+func TestRetireLegacyStage(t *testing.T) {
+	e := newEnv(t, "mem", Options{Incremental: true})
+	e.createBucket("old", "", "")
+	e.configure("old", `{"enabled":false,"target":{"kind":"backing","backing":"disk"}}`)
+	e.put("old", "k", "v", storage.ObjectMeta{})
+	loc := e.location("old")
+	root, err := e.svc.ensureStageRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := stagePath(root, loc.Repository, "", "old")
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.updateState("old", func(st *bucketState) { st.InstanceID = ""; st.Stage = legacy })
+	e.snapshot("old")
+	if err := e.svc.DeleteConfig(t.Context(), "old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("prior stage remains after schedule removal, recorded stage=%q stat=%v", e.svc.stateOf("old").Stage, err)
+	}
+}
