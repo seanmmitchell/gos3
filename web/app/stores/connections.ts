@@ -124,7 +124,8 @@ interface PersistedState {
  * endpoint and fallback relay it was entered for. Entries without an endpoint
  * (written by older versions) are not used.
  */
-type SessionSecret = { secretAccessKey: string } & Partial<Pick<Connection, 'accessKeyId' | 'endpoint' | 'proxyConnectionId'>>
+const REVOKE_PREFIX = 'gos3.disconnect.v1.'
+type SessionSecret = { secretAccessKey: string, epoch?: string } & Partial<Pick<Connection, 'accessKeyId' | 'endpoint' | 'proxyConnectionId'>>
 type SecretMap = Record<string, SessionSecret>
 
 /**
@@ -290,12 +291,31 @@ export const useConnectionsStore = defineStore('connections', () => {
 
   // -- persistence -----------------------------------------------------------
 
+  // Keep revocations outside the shared definitions. A stale tab saving
+  // its own definitions cannot roll back another tab's disconnect.
+  const epochs = new Map<string, string | undefined>()
+  function reconcileEpoch(c: Connection): void {
+    const epoch = readJson<string>(storage('local'), REVOKE_PREFIX + c.id)
+    if (epochs.has(c.id) && epochs.get(c.id) !== epoch) {
+      c.secretAccessKey = ''
+      invalidate(c.id)
+      if (activeId.value === c.id) activeId.value = null
+      const secrets = readJson<SecretMap>(storage('session'), SESSION_STORAGE_KEY)
+      if (secrets?.[c.id]) {
+        delete secrets[c.id]
+        writeJson(storage('session'), SESSION_STORAGE_KEY, secrets)
+      }
+    }
+    epochs.set(c.id, epoch)
+  }
+
   function persist(): void {
     const secrets: SecretMap = {}
     const stored: Connection[] = connections.value.map((c) => {
+      reconcileEpoch(c)
       if (c.remember) return { ...c }
       if (c.secretAccessKey) {
-        secrets[c.id] = { secretAccessKey: c.secretAccessKey, accessKeyId: c.accessKeyId, endpoint: c.endpoint, proxyConnectionId: c.proxyConnectionId }
+        secrets[c.id] = { epoch: epochs.get(c.id), secretAccessKey: c.secretAccessKey, accessKeyId: c.accessKeyId, endpoint: c.endpoint, proxyConnectionId: c.proxyConnectionId }
       }
       return { ...c, secretAccessKey: '' }
     })
@@ -321,9 +341,14 @@ export const useConnectionsStore = defineStore('connections', () => {
       for (const raw of state.connections) {
         try {
           const c = completeConnection(raw)
+          reconcileEpoch(c)
           if (!c.remember) {
             const s = secrets[c.id]
-            c.secretAccessKey = s && secretFits(c, s) ? s.secretAccessKey : ''
+            c.secretAccessKey = s && s.epoch === epochs.get(c.id) && secretFits(c, s) ? s.secretAccessKey : ''
+            if (s && s.epoch !== epochs.get(c.id)) {
+              delete secrets[c.id]
+              writeJson(storage('session'), SESSION_STORAGE_KEY, secrets)
+            }
           }
           list.push(c)
         } catch {
@@ -388,6 +413,7 @@ export const useConnectionsStore = defineStore('connections', () => {
     pruneDanglingRelays(list)
     for (const c of list) {
       const own = mine.get(c.id)
+      reconcileEpoch(own ?? c)
       if (!c.remember && own && secretFits(c, own)) c.secretAccessKey = own.secretAccessKey
       if (own && signingChanged(own, c)) invalidate(c.id)
     }
@@ -412,6 +438,10 @@ export const useConnectionsStore = defineStore('connections', () => {
     globalThis.addEventListener('storage', (e: Event) => {
       const ev = e as StorageEvent
       if (ev.key === LOCAL_STORAGE_KEY) syncFromStorage(ev.newValue)
+      else if (ev.key?.startsWith(REVOKE_PREFIX)) {
+        const c = byId(ev.key.slice(REVOKE_PREFIX.length))
+        if (c) reconcileEpoch(c)
+      }
       else if (ev.key === null) syncFromStorage() // storage cleared
     })
   }
@@ -486,6 +516,8 @@ export const useConnectionsStore = defineStore('connections', () => {
   /** "Disconnect": forgets the secret key (keeps the definition). */
   function clearCredentials(id: string): void {
     if (!byId(id)) return
+    writeJson(storage('local'), REVOKE_PREFIX + id, Date.now() + '-' + Math.random())
+    reconcileEpoch(byId(id)!)
     update(id, { secretAccessKey: '' })
     if (activeId.value === id) activeId.value = null
     persist()
