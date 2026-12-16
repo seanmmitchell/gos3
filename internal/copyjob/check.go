@@ -11,6 +11,7 @@ import (
 
 	"github.com/seanmmitchell/gos3/internal/jobs"
 	"github.com/seanmmitchell/gos3/internal/storage"
+	"github.com/seanmmitchell/gos3/internal/storage/copier"
 )
 
 // sampleEntries is the number of source listing entries Validate reads to
@@ -131,7 +132,7 @@ func (s *Service) inspect(ctx context.Context, sp *Spec, owner string) (*inspect
 		return nil, fmt.Errorf("reading the target bucket %q: %w", sp.Target.Bucket, err)
 	case sp.Target.Create == nil:
 		return nil, invalidf("the target bucket %q does not exist; set target.create to create it", sp.Target.Bucket)
-	case !validBucketName(sp.Target.Bucket):
+	case !copier.ValidBucketName(sp.Target.Bucket):
 		return nil, invalidf("%q is not a valid bucket name", sp.Target.Bucket)
 	}
 	in.create = s.createOptions(sp, owner, false)
