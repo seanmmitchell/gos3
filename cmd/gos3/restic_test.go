@@ -675,3 +675,65 @@ func TestResticOfflineS3(t *testing.T) {
 		t.Errorf("without the encryption key: %d %s", code, stderr)
 	}
 }
+
+// Exercise dispatch and the offline record, including a deleted bucket
+// selected by ID and the password-free recovery fallback.
+func TestOfflinePasswordMigration(t *testing.T) {
+	clearEnv(t)
+	if _, err := exec.LookPath("restic"); err != nil {
+		t.Skip("restic required")
+	}
+	ctx := t.Context()
+	data := t.TempDir()
+	sys := fsSystemDir(data)
+	const id = "abc123"
+	master := bytes.Repeat([]byte{77}, 32)
+	loc := restic.Location{Repository: filepath.Join(sys, "restic", id), Password: restic.PasswordFromKey(master)}
+	if err := os.MkdirAll(filepath.Join(sys, "keys"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(loc.Repository), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := (&restic.Runtime{}).Command(ctx, loc, "init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(sys, "keys", id)
+	if err := os.WriteFile(key, master, 0600); err != nil {
+		t.Fatal(err)
+	}
+	record := key + ".restic.json"
+	raw, _ := json.Marshal(fsRecord{Initialized: true, Repository: loc.Repository, Password: loc.Password, Bucket: "old"})
+	if err := os.WriteFile(record, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--data", data, "--backing", "default", "--bucket", "old", "--bucket-id", id}
+	run := func(sub string) error { return cmdRestic(ctx, append([]string{sub}, args...), io.Discard, io.Discard) }
+	if err := cmdRestic(ctx, []string{"migrate-password"}, io.Discard, io.Discard); err == nil {
+		t.Fatal("missing arguments accepted")
+	}
+	if err := run("env"); err == nil {
+		t.Fatal("legacy credential exported")
+	}
+	if err := run("migrate-password"); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := readFSRecord(record)
+	want, _ := restic.BucketPassword(master, id, 1)
+	if err != nil || !rec.Initialized || rec.Bucket != "old" || rec.KDF != 1 || rec.Password != want {
+		t.Fatal("incomplete recovery record", err)
+	}
+	rec.Password = ""
+	raw, _ = json.Marshal(rec)
+	if err := os.WriteFile(record, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	doc := resticEnvJSON(t, args...)
+	if doc.Env["RESTIC_PASSWORD"] != want {
+		t.Fatal("offline derivation mismatch")
+	}
+}

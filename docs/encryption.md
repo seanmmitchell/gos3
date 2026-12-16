@@ -709,7 +709,7 @@ Their recovery record carries `"kdf":1`. Auxiliary repositories still use
 their independent keys. An absent version means the legacy hex encoding
 of the bucket master key. The server continues to read and write those
 archives, but withholds their passwords from the credentials endpoint.
-Migrate before exporting credentials through gos3.
+Migrate before using gos3 restic env, exec, objects or recover with a legacy archive.
 
 Back up the repository, keys and recovery record together. Stop all
 writers and the server, then run this once per bucket and backing.

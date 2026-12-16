@@ -28,7 +28,7 @@ import (
 // Offline use of `gos3 restic` (the server stopped): the repository and its
 // password are read from the backings of the server's configuration
 // (configuration file, GOS3_* variables, backings.json in the system
-// directory), never written.
+// directory). Only migrate-password updates the recovery record and keys.
 //
 //   - fs backings: the bucket's ID comes from the metadata database
 //     <path>/.gos3/meta.db, opened read-only (it is locked while a server
@@ -37,7 +37,7 @@ import (
 //     record <path>/.gos3/keys/<id>.restic.json holds the password; the
 //     repository is <path>/.gos3/restic/<id>.
 //   - s3 backings: the recovery records keys/<id>.restic.json of a
-//     container name the bucket; the password is the hex of the bucket's
+//     container name the bucket; the password derives from the bucket's
 //     master key keys/<id>.key, unwrapped with the backing's encryption_key
 //     (s3store.ReadResticKey). A backing without a home keeps its registry
 //     in <path>/.gos3/s3/<backing>/state.db, which names the container of
@@ -240,7 +240,7 @@ func readFSRecord(path string) (fsRecord, error) {
 	return rec, nil
 }
 
-// fsPassword returns the password of the record at recPath, or the hex of
+// fsPassword returns the password of the record at recPath, or derives it from
 // the key at keyPath when the record has none.
 func fsPassword(rec fsRecord, keyPath string) (string, error) {
 	if rec.Password != "" {

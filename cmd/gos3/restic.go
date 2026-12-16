@@ -215,7 +215,7 @@ func cmdRestic(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	switch sub {
 	case "migrate-password":
-		return cmdResticMigrate(ctx, args[1:], stderr)
+		return cmdResticMigrate(ctx, args, stderr)
 	case "env":
 		return cmdResticEnv(ctx, args, stdout, stderr)
 	case "exec":

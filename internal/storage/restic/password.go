@@ -99,7 +99,7 @@ func (rt *Runtime) MigrateBucketPassword(ctx context.Context, loc Location, mast
 		if previous == "" || loc.KDF != 0 {
 			return errors.New("restic: recorded password cannot open repository")
 		}
-		cmd, err := rt.Command(ctx, old, "key", "add", "--new-password-file", "-")
+		cmd, err := rt.Command(ctx, old, "key", "add")
 		if err != nil {
 			return err
 		}

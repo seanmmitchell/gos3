@@ -386,8 +386,8 @@ func ListResticRecords(ctx context.Context, c *s3client.Client, bucket, prefix s
 
 // ReadResticKey reads the key object of rec (from ListResticRecords on
 // bucket) and unwraps it with kek for the backing backingID (the marker's,
-// see ReadMarker): the password of rec's repository is
-// restic.PasswordFromKey of the result.
+// see ReadMarker): use the returned key with the record's
+// KDF version and bucket ID for the repository password.
 func ReadResticKey(ctx context.Context, c *s3client.Client, bucket string, kek []byte, backingID string, rec ResticRecord) ([]byte, error) {
 	data, _, err := remote{c: c, bucket: bucket}.getBytes(ctx, rec.KeyObject, maxKeyObject)
 	if err != nil {
