@@ -88,8 +88,11 @@ func (e *env) imp(bucket, key, versionID string, data []byte, lastModified time.
 	}
 	got, err := importObject(e.ctx, vi, bucket, key, data, in)
 	e.noErr(fmt.Sprintf("import %s/%q@%s", bucket, key, versionID), err)
+	if got.ImportedAt.IsZero() {
+		e.t.Fatal("missing local import time")
+	}
 	e.wantInfo(fmt.Sprintf("Commit result of %s/%q@%s", bucket, key, versionID), storage.ObjectInfo{
-		Bucket: bucket, Key: key, VersionID: versionID, IsLatest: true,
+		Bucket: bucket, Key: key, VersionID: versionID, IsLatest: true, ImportedAt: got.ImportedAt,
 		Size: int64(len(data)), LastModified: lastModified, ObjectMeta: meta,
 	}, got)
 	return got
@@ -102,7 +105,7 @@ func (e *env) impMarker(bucket, key, versionID string, lastModified time.Time) s
 		VersionID: versionID, LastModified: lastModified, DeleteMarker: true,
 	})
 	e.noErr(fmt.Sprintf("import delete marker %s/%q@%s", bucket, key, versionID), err)
-	if got.VersionID != versionID || !got.DeleteMarker || !got.IsLatest || !got.LastModified.Equal(lastModified) || got.Size != 0 {
+	if got.ImportedAt.IsZero() || got.VersionID != versionID || !got.DeleteMarker || !got.IsLatest || !got.LastModified.Equal(lastModified) || got.Size != 0 {
 		e.t.Errorf("Commit result of delete marker %s/%q@%s: %+v", bucket, key, versionID, got)
 	}
 	return got
@@ -119,11 +122,15 @@ func (e *env) wantImported(bucket, key, versionID string, data []byte, lastModif
 // addressed as lookup ("" = the latest version).
 func (e *env) wantImportedVia(bucket, key, lookup, versionID string, data []byte, lastModified time.Time, meta storage.ObjectMeta, latest bool) {
 	e.t.Helper()
-	want := storage.ObjectInfo{
+	stored := e.info(bucket, key, lookup)
+	if stored.ImportedAt.IsZero() {
+		e.t.Fatal("missing persisted import time")
+	}
+	want := storage.ObjectInfo{ImportedAt: stored.ImportedAt,
 		Bucket: bucket, Key: key, VersionID: versionID, IsLatest: latest,
 		Size: int64(len(data)), LastModified: lastModified, ObjectMeta: meta,
 	}
-	e.wantInfo(fmt.Sprintf("GetObjectInfo(%s/%q, %q)", bucket, key, lookup), want, e.info(bucket, key, lookup))
+	e.wantInfo(fmt.Sprintf("GetObjectInfo(%s/%q, %q)", bucket, key, lookup), want, stored)
 	got := e.wantContent(bucket, key, lookup, data)
 	e.wantInfo(fmt.Sprintf("OpenObject(%s/%q, %q)", bucket, key, lookup), want, got)
 }
