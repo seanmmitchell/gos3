@@ -29,9 +29,9 @@ func TestConformanceActivePassive(t *testing.T) {
 }
 
 func TestConformanceActiveActive(t *testing.T) {
-	storagetest.Run(t, func(t *testing.T) storage.Backend {
+	storagetest.RunWithOptions(t, func(t *testing.T) storage.Backend {
 		return openRouter(t, Options{Backings: memBackings(3), NewBucketMode: ModeActiveActive, NewBucketReplicas: []string{"b", "c"}})
-	})
+	}, storagetest.Options{ReplicaReads: true})
 }
 
 // exercise makes a varied history in bucket through r: versions, delete
