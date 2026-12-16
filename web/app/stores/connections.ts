@@ -463,6 +463,7 @@ export const useConnectionsStore = defineStore('connections', () => {
     const idx = connections.value.findIndex(c => c.id === id)
     if (idx < 0) throw new Error(`Unknown connection "${id}"`)
     const prev = connections.value[idx]!
+    reconcileEpoch(prev)
     const next = completeConnection({ ...prev, ...patch, id })
     validateRelay(next)
     if (next.proxyConnectionId && connections.value.some(c => c.proxyConnectionId === id)) throw new Error('A relay must connect directly')

@@ -754,3 +754,16 @@ it.each([true, false])('revokes a duplicated tab even when storage events are mi
   again.hydrate()
   expect(again.byId(id)?.secretAccessKey).toBe('NEW')
 })
+
+it('keeps a fresh sign-in made before a disconnect event arrives', () => {
+  const a = useConnectionsStore()
+  const { id } = a.add({ endpoint: 'http://one', accessKeyId: 'AK', secretAccessKey: 'SK' })
+  const b = useConnectionsStore(createPinia())
+  b.hydrate()
+  const prior = b.byId(id)!
+  a.clearCredentials(id)
+  const saved = b.setCredentials(id, { accessKeyId: 'AK', secretAccessKey: 'NEW' })
+  expect(prior.secretAccessKey).toBe('')
+  expect(saved.secretAccessKey).toBe('NEW')
+  expect(session()[id].secretAccessKey).toBe('NEW')
+})
