@@ -279,7 +279,7 @@ type ResticSnapshotsConfig struct {
 	Workers int `yaml:"workers"`
 	// StageDir is where snapshot runs stage buckets, one subdirectory per
 	// repository and bucket, kept between runs ("" = <system
-	// dir>/restic-stage, or a directory in the temporary directory without
+	// dir>/restic-stage, or a private directory in the user cache without
 	// a system directory).
 	StageDir string `yaml:"stage_dir"`
 	// SpoolBytes is the object data a run writes to the stage before it

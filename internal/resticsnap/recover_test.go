@@ -2,6 +2,7 @@ package resticsnap
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,4 +123,53 @@ func TestCrashStageRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkStagePath(t, filepath.Join(live, "tree", "object"), true)
+}
+
+func TestCustomStageOwnership(t *testing.T) {
+	root := t.TempDir()
+	other := filepath.Join(root, "0123456789abcdef", "reports")
+	if err := os.MkdirAll(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	report := filepath.Join(other, "report.csv")
+	if err := os.WriteFile(report, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{StageDir: root, Router: &multi.Router{}, SystemDir: t.TempDir()}
+	owner, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Stop()
+	checkStagePath(t, report, true)
+	if !filelock.Supported {
+		return
+	}
+	if _, err := owner.useStage(); err != nil {
+		t.Fatal(err)
+	}
+	stage := stagePath(root, "repo", "", "live")
+	stageFixture(t, stage)
+	owner.Stop()
+	opts.SystemDir = t.TempDir()
+	second, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Stop()
+	if _, err := second.ensureStageRoot(); !errors.Is(err, filelock.ErrLocked) {
+		t.Fatalf("shared stage: %v", err)
+	}
+	checkStagePath(t, filepath.Join(stage, "tree", "object"), true)
+	owner.doneStage()
+	if err := second.recoverStages(); err != nil {
+		t.Fatal(err)
+	}
+	checkStagePath(t, stage, false)
+
+	before := stagePath(t.TempDir(), "repo", "", "old")
+	stageFixture(t, before)
+	second.updateState("old", func(st *bucketState) { st.Stage = before })
+	second.removeStage("old")
+	checkStagePath(t, filepath.Join(before, "tree", "object"), true)
 }

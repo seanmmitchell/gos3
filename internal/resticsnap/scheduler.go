@@ -291,9 +291,22 @@ func (s *Service) removeStage(bucket string) {
 		return
 	}
 	defer l.Unlock()
-	if err := os.RemoveAll(dir); err != nil {
-		s.log.Warn("resticsnap: could not remove a stage directory", "bucket", bucket, "path", dir, "err", err)
+	root, err := s.useStage()
+	if err != nil {
 		return
+	}
+	defer s.doneStage()
+	group := filepath.Dir(dir)
+	if filepath.Dir(group) == filepath.Clean(root) {
+		for _, p := range []string{group, dir} {
+			if fi, err := os.Lstat(p); err == nil && !fi.IsDir() {
+				return
+			}
+		}
+		if err := removeStageFiles(dir); err != nil {
+			s.log.Warn("resticsnap: could not remove a stage directory", "bucket", bucket, "path", dir, "err", err)
+			return
+		}
 	}
 	s.updateState(bucket, func(st *bucketState) {
 		if st.Stage == dir {

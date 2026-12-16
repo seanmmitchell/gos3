@@ -70,7 +70,7 @@ func (s *Service) recoverStage(root, dir, bucket string) error {
 	}
 	defer lock.Unlock()
 	if bucket == "" {
-		return os.RemoveAll(dir)
+		return removeStageFiles(dir)
 	}
 	path := filepath.Join(dir, "stamp.json")
 	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() && fi.Size() < 1<<20 {
@@ -80,6 +80,57 @@ func (s *Service) recoverStage(root, dir, bucket string) error {
 		}
 	}
 	return errors.Join(os.RemoveAll(filepath.Join(dir, "tree")), os.RemoveAll(filepath.Join(dir, "work")), os.RemoveAll(path))
+}
+
+// removeStageFiles leaves unrecognized files alone, even under a directory
+// whose name happens to match the stage layout.
+func removeStageFiles(dir string) error {
+	for _, name := range []string{"tree", "work", "stamp.json"} {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || len(entries) > 0 {
+		return err
+	}
+	return os.Remove(dir)
+}
+
+// A custom stage directory may be shared inadvertently by servers with
+// separate system directories. Hold its lock through the last active job.
+func (s *Service) lockCustomRoot(root string) error {
+	if !s.customStage || s.stageLease != nil {
+		return nil
+	}
+	f, err := filelock.Open(filepath.Join(root, ".gos3-stage.lock"))
+	if err != nil {
+		return err
+	}
+	s.stageLease = f
+	return nil
+}
+
+func (s *Service) useStage() (string, error) {
+	s.stageMu.Lock()
+	s.stageUsers++
+	s.stageMu.Unlock()
+	root, err := s.ensureStageRoot()
+	if err != nil {
+		s.doneStage()
+	}
+	return root, err
+}
+func (s *Service) doneStage() {
+	s.stageMu.Lock()
+	defer s.stageMu.Unlock()
+	s.stageUsers--
+	if s.stageUsers == 0 && s.stageStopping {
+		s.releaseStageRoot()
+	}
 }
 
 const tempPrefix = "gos3-restic-stage-"

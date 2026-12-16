@@ -149,16 +149,18 @@ type Service struct {
 	sysDir string
 	// stageMu guards stageDir (empty until first used when tempStage) and
 	// stageChecked.
-	stageMu      sync.Mutex
-	stageDir     string
-	stageLease   *os.File
-	tempStage    bool // the stage is a temporary directory of this process
-	stageChecked map[string]bool
-	spool        int64
-	incremental  bool
-	log          *slog.Logger
-	now          func() time.Time
-	sem          chan struct{}
+	stageMu                    sync.Mutex
+	stageDir                   string
+	stageLease                 *os.File
+	customStage, stageStopping bool
+	stageUsers                 int
+	tempStage                  bool // the stage is a temporary directory of this process
+	stageChecked               map[string]bool
+	spool                      int64
+	incremental                bool
+	log                        *slog.Logger
+	now                        func() time.Time
+	sem                        chan struct{}
 
 	// submitMu serializes the check for an active job of a bucket with the
 	// submission of a new one.
@@ -188,10 +190,10 @@ func New(opts Options) (*Service, error) {
 		return nil, errors.New("resticsnap: a router is required")
 	}
 	s := &Service{
-		router:       opts.Router,
-		rt:           opts.Runtime,
-		sysDir:       opts.SystemDir,
-		stageDir:     opts.StageDir,
+		router:   opts.Router,
+		rt:       opts.Runtime,
+		sysDir:   opts.SystemDir,
+		stageDir: opts.StageDir, customStage: opts.StageDir != "",
 		stageChecked: map[string]bool{},
 		spool:        opts.SpoolBytes,
 		incremental:  opts.Incremental,
@@ -341,6 +343,9 @@ func (s *Service) ensureStageRoot() (string, error) {
 	if err := checkPrivateDir(root, !s.stageChecked[root]); err != nil {
 		return "", fmt.Errorf("resticsnap: stage directory %s: %w", root, err)
 	}
+	if err := s.lockCustomRoot(root); err != nil {
+		return "", fmt.Errorf("resticsnap: lock stage root: %w", err)
+	}
 	s.stageChecked[root] = true
 	return root, nil
 }
@@ -350,6 +355,16 @@ func (s *Service) ensureStageRoot() (string, error) {
 func (s *Service) removeTempStage() {
 	s.stageMu.Lock()
 	defer s.stageMu.Unlock()
+	s.stageStopping = true
+	if s.stageUsers == 0 {
+		s.releaseStageRoot()
+	}
+}
+func (s *Service) releaseStageRoot() {
+	if s.customStage && s.stageLease != nil {
+		_ = s.stageLease.Close()
+		s.stageLease = nil
+	}
 	if !s.tempStage || s.stageDir == "" {
 		return
 	}
