@@ -37,8 +37,8 @@ func BeforeListPage(ctx context.Context, key, version string) error {
 		b.key, b.version = b.pendingRoot, ""
 		b.pendingRoot = ""
 	}
-	if cp, ok := CommonPrefix(key, b.prefix, b.delimiter); ok && cp == key {
-		b.pendingRoot = key
+	if cp, ok := CommonPrefix(key, b.prefix, b.delimiter); ok {
+		b.pendingRoot = cp
 	} else if key != "" {
 		b.key, b.version = key, version
 	}
@@ -58,4 +58,27 @@ func ListingGroupedKey(ctx context.Context, key string) bool {
 	}
 	_, ok := CommonPrefix(key, b.prefix, b.delimiter)
 	return ok
+}
+
+// LastGroupProbe reserves the final remote request to resolve a hidden
+// delimiter group via the service's current-object listing. A marker
+// inside that group could sort after its own eventual common prefix.
+func LastGroupProbe(ctx context.Context, key string) (string, bool) {
+	b, _ := ctx.Value(listBudgetKey{}).(*listBudget)
+	if b == nil || b.remaining != 1 {
+		return "", false
+	}
+	cp, ok := CommonPrefix(key, b.prefix, b.delimiter)
+	if !ok {
+		return "", false
+	}
+	b.remaining--
+	return cp, true
+}
+
+// EndGroupProbe marks a fully classified group as safe to skip.
+func EndGroupProbe(ctx context.Context, cp string) error {
+	b := ctx.Value(listBudgetKey{}).(*listBudget)
+	b.key, b.version, b.pendingRoot = cp, "", ""
+	return errPageLimit
 }

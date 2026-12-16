@@ -275,6 +275,31 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 			// Do not spend the remaining budget on older versions of a
 			// grouped key. A key-only seek preserves its children.
 			if currentOnly && storage.ListingGroupedKey(ctx, in.KeyMarker) {
+				if group, probe := storage.LastGroupProbe(ctx, in.KeyMarker); probe {
+					var visible s3client.ListOutput
+					err := s.call(ctx, t, func(c *s3client.Client) error {
+						var err error
+						visible, err = c.ListObjectsV2(ctx, t.b.Remote, s3client.ListInput{Prefix: group, StartAfter: startAfter(in.KeyMarker), MaxKeys: 1000})
+						return err
+					})
+					if err != nil {
+						return s.remoteErr("ListObjectsV2", t, "", bucketOp, err)
+					}
+					for _, o := range visible.Objects {
+						if !utf8.ValidString(o.Key) || !strings.HasPrefix(o.Key, group) || o.Key <= in.KeyMarker {
+							continue
+						}
+						// Only a common prefix is emitted, so no version metadata is needed.
+						if err := fn(o, true); err != nil {
+							return err
+						}
+						return storage.EndGroupProbe(ctx, group)
+					}
+					if !visible.IsTruncated {
+						return storage.EndGroupProbe(ctx, group)
+					}
+					return storage.BeforeListPage(ctx, "", "")
+				}
 				in.VersionIDMarker = ""
 				if track != nil && track.key == in.KeyMarker {
 					track.complete = false

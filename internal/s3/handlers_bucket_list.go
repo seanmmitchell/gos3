@@ -208,9 +208,9 @@ func listingOwner(bi storage.BucketInfo) *Owner {
 }
 
 // handleListObjects implements ListObjects (V1): prefix, delimiter, marker,
-// max-keys (0..1000) and encoding-type=url. NextMarker is only returned
-// when a delimiter was given and the result is truncated (clients use the
-// last Key otherwise); Owner is always included.
+// max-keys (0..1000) and encoding-type=url. NextMarker accompanies truncated
+// delimiter pages or hidden progress beyond the last visible key.
+// Owner is always included.
 func (s *Server) handleListObjects(w http.ResponseWriter, r *http.Request, rc *reqContext) error {
 	ctx := r.Context()
 	p, err := parseObjectListParams(rc.query)

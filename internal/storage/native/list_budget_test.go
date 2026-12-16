@@ -156,3 +156,28 @@ func TestBudgetHiddenChild(t *testing.T) {
 	}
 	t.Fatal("pagination did not terminate")
 }
+
+func TestBudgetHiddenSiblings(t *testing.T) {
+	h := newHarness(t, s3clienttest.Options{}, nil)
+	h.mkVersioned("bkt")
+	native.SetListPage(h.st, 2)
+	for i := range 6 {
+		k := fmt.Sprintf("a/%d", i)
+		h.remotePut("nb-bkt", k, nil, nil)
+		if _, err := h.DeleteObject(t.Context(), "bkt", k, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, k := range []string{"a/z", "b"} {
+		h.remotePut("nb-bkt", k, nil, nil)
+	}
+	before := h.remote.Requests.Load()
+	r, err := storage.ListObjects(t.Context(), h, "bkt", storage.ListParams{MaxKeys: 1, Delimiter: "/"})
+	if err != nil || len(r.CommonPrefixes) != 1 || r.NextAfter != "a/" || h.remote.Requests.Load()-before > 4 {
+		t.Fatalf("group: %+v %v", r, err)
+	}
+	next, err := storage.ListObjects(t.Context(), h, "bkt", storage.ListParams{MaxKeys: 1, Delimiter: "/", After: r.NextAfter})
+	if err != nil || len(next.Objects) != 1 || next.Objects[0].Key != "b" {
+		t.Fatalf("resume: %+v %v", next, err)
+	}
+}
