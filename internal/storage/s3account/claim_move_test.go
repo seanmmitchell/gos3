@@ -13,8 +13,8 @@ func TestMoveAccountClaims(t *testing.T) {
 	r.CreateBucket(t, "home")
 	registry := NewClaims()
 	a := openReady(t, homeOptions(t, r, registry, "home", "p/q/"))
-	next := testConn(t, r)
-	next.Endpoint = "https://second.example.test"
+	proxy, _ := countingProxy(t, r)
+	next := proxyConn(t, proxy)
 	options := localOptions(t, r, registry, t.TempDir())
 	options.Name = "other"
 	options.Conn = next
@@ -63,8 +63,18 @@ func TestMoveAccountClaims(t *testing.T) {
 	if len(registry.Holders(next.Endpoint, "late")) != 0 {
 		t.Fatal("stale release")
 	}
+	bare := testConn(t, r)
+	bare.Endpoint = ""
+	bare.AccessKey = ""
+	bare.SecretKey = ""
+	back, err := a.PrepareConnection(ctx, bare)
+	noErr(t, "bare client", err)
+	back()
+	if len(registry.Holders(r.URL, "home")) != 1 || len(registry.Holders(next.Endpoint, "home")) != 0 {
+		t.Fatal("bare client claims did not follow active service")
+	}
 	noErr(t, "close", a.Close())
-	if len(registry.Holders(next.Endpoint, "home")) != 0 {
+	if len(registry.Holders(r.URL, "home")) != 0 {
 		t.Fatal("leaked home")
 	}
 }

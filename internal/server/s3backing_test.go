@@ -580,7 +580,10 @@ func TestLiveS3Backing(t *testing.T) {
 
 	// Another backing on cold's home is refused (the location is claimed).
 	in, _ = get()
-	in.Backings = append(in.Backings, s3Definition(remote, "twin", "live", "cold/sub/"))
+	twin := s3Definition(remote, "twin", "live", "cold/sub/")
+	// The earlier endpoint edit moved cold's claims to its new host.
+	twin.S3.Endpoint = in.Backings[0].S3.Endpoint
+	in.Backings = append(in.Backings, twin)
 	mustStatusIn(t, "a home inside cold's", put(in), 400, 409)
 
 	// A secret from the environment is used but not written to the file.

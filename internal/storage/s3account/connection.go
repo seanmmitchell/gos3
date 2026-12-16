@@ -69,14 +69,14 @@ func (b *Backend) PrepareConnection(ctx context.Context, conn s3store.Connection
 	if len(conn.KEK) != 0 && len(conn.KEK) != crypt.KeySize {
 		return nil, fmt.Errorf("s3account: the encryption key has %d bytes, want %d", len(conn.KEK), crypt.KeySize)
 	}
+	endpoint := conn.Endpoint
+	if endpoint == "" {
+		endpoint = conn.Client.Endpoint()
+	}
 	if conn.Endpoint == "" && conn.AccessKey == "" {
 		// A bare client: keep the service description restic uses.
 		cur := b.conn.Load()
 		conn.Endpoint, conn.AccessKey, conn.SecretKey, conn.PathStyle = cur.Endpoint, cur.AccessKey, cur.SecretKey, cur.PathStyle
-	}
-	endpoint := conn.Endpoint
-	if endpoint == "" {
-		endpoint = conn.Client.Endpoint()
 	}
 	next := &conn
 	b.adminMu.Lock()
