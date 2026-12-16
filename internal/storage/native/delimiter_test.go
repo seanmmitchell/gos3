@@ -32,11 +32,11 @@ func TestNativeDelimiterPageReuse(t *testing.T) {
 		native.SetListPage(h.st, 2)
 		before = h.remote.Requests.Load()
 		a, err = storage.ListObjects(t.Context(), h, "bkt", storage.ListParams{Delimiter: "/"})
-		if err != nil || !a.IsTruncated || a.NextAfter != "015/" || h.remote.Requests.Load()-before != 8 {
+		if err != nil || !a.IsTruncated || a.NextAfter != "063/" || h.remote.Requests.Load()-before != 32 {
 			t.Fatalf("bounded page %+v: %v", a, err)
 		}
 		a, err = storage.ListObjects(t.Context(), h, "bkt", storage.ListParams{Delimiter: "/", After: a.NextAfter})
-		if err != nil || len(a.CommonPrefixes) == 0 || a.CommonPrefixes[0] != "016/" {
+		if err != nil || len(a.CommonPrefixes) == 0 || a.CommonPrefixes[0] != "064/" {
 			t.Fatalf("resume %+v: %v", a, err)
 		}
 	}

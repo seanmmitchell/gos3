@@ -21,14 +21,14 @@ func withDelimiterWalk(ctx context.Context, delimiter string) (context.Context, 
 }
 
 // NextDelimiterPage lets a remote walk opt into streaming common prefixes.
-// Once a result can be resumed, yield after at most eight remote pages.
+// Once a result can be resumed, yield after at most 32 remote pages.
 // Walks outside a delimiter listing remain exhaustive.
 func NextDelimiterPage(ctx context.Context) bool {
 	d, _ := ctx.Value(delimiterKey{}).(*delimiterWalk)
 	if d == nil {
 		return true
 	}
-	if d.emitted && d.pages >= 8 {
+	if d.emitted && d.pages >= 32 {
 		d.stopped = true
 		return false
 	}
