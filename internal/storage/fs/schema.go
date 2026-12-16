@@ -84,6 +84,8 @@ import (
 //	                      (native AES256 or restic), compressed or not.
 //	                      Builds that predate it cannot read these records.
 //
+// recordFormatVersionV4 (6) includes a local import timestamp.
+//
 // The format byte also allows switching encodings later without migrating
 // existing values.
 const (
@@ -234,9 +236,7 @@ var errCorrupt = errors.New("fs: corrupt metadata record")
 // encodeRecord serialises v as format byte + JSON, or + gob when v holds
 // strings that are not valid UTF-8.
 func encodeRecord(v any) ([]byte, error) {
-	// Persist the optional local time using the extensible record formats.
-	// Leave the compact layouts unchanged for ordinary writes.
-	if r, ok := v.(*versionRecord); ok && r.ImportedAt.IsZero() {
+	if r, ok := v.(*versionRecord); ok {
 		return encodeVersionRecord(r), nil
 	}
 	var buf bytes.Buffer
@@ -270,7 +270,7 @@ func decodeRecord(data []byte, v any) error {
 		err = json.Unmarshal(data[1:], v)
 	case recordFormatGob:
 		err = gob.NewDecoder(bytes.NewReader(data[1:])).Decode(v)
-	case recordFormatVersionV1, recordFormatVersionV2, recordFormatVersionV3:
+	case recordFormatVersionV1, recordFormatVersionV2, recordFormatVersionV3, recordFormatVersionV4:
 		r, ok := v.(*versionRecord)
 		if !ok {
 			return fmt.Errorf("%w: version record format for %T", errCorrupt, v)

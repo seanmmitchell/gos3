@@ -65,6 +65,10 @@ const recordFormatVersionV2 byte = 4
 // Compression may be "" (an encrypted version stored uncompressed).
 const recordFormatVersionV3 byte = 5
 
+// V4 extends V3 with a local import timestamp. Encryption and compression
+// can both be empty. Older builds must reject these records on rollback.
+const recordFormatVersionV4 byte = 6
+
 var errShortRecord = errors.New("truncated record")
 
 type encoder struct{ b []byte }
@@ -226,6 +230,9 @@ func encodeVersionRecord(r *versionRecord) []byte {
 	if m.Encryption != "" {
 		format = recordFormatVersionV3
 	}
+	if !r.ImportedAt.IsZero() {
+		format = recordFormatVersionV4
+	}
 	e.b = append(e.b, format)
 	e.str(r.VersionID)
 	var flags byte
@@ -273,17 +280,20 @@ func encodeVersionRecord(r *versionRecord) []byte {
 		e.str(r.Compression)
 		e.varint(r.StoredSize)
 	}
-	if format == recordFormatVersionV3 {
+	if format >= recordFormatVersionV3 {
 		e.str(m.Encryption)
+	}
+	if format == recordFormatVersionV4 {
+		e.time(r.ImportedAt)
 	}
 	return e.b
 }
 
 // decodeVersionRecord parses the payload (after the format byte) of an
 // encodeVersionRecord result; format is that format byte
-// (recordFormatVersionV1, V2 or V3).
+// (recordFormatVersionV1, V2, V3 or V4).
 func decodeVersionRecord(data []byte, r *versionRecord, format byte) error {
-	if format != recordFormatVersionV1 && format != recordFormatVersionV2 && format != recordFormatVersionV3 {
+	if format != recordFormatVersionV1 && format != recordFormatVersionV2 && format != recordFormatVersionV3 && format != recordFormatVersionV4 {
 		*r = versionRecord{}
 		return fmt.Errorf("not a version record format: %d", format)
 	}
@@ -335,10 +345,17 @@ func decodeVersionRecord(data []byte, r *versionRecord, format byte) error {
 		}
 	}
 	m.Encryption = ""
-	if format == recordFormatVersionV3 {
+	if format >= recordFormatVersionV3 {
 		m.Encryption = d.str()
-		if m.Encryption != storage.EncryptionAES256 && m.Encryption != storage.EncryptionRestic {
+		if (format == recordFormatVersionV3 || m.Encryption != "") && m.Encryption != storage.EncryptionAES256 && m.Encryption != storage.EncryptionRestic {
 			d.fail(errors.New("invalid encryption provider"))
+		}
+	}
+	r.ImportedAt = time.Time{}
+	if format == recordFormatVersionV4 {
+		r.ImportedAt = d.time()
+		if r.ImportedAt.IsZero() {
+			d.fail(errors.New("missing local import timestamp"))
 		}
 	}
 	if d.err == nil && len(d.b) != 0 {

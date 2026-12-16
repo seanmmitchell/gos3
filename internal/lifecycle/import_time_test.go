@@ -86,3 +86,27 @@ func TestImportedSuccessorTime(t *testing.T) {
 		}
 	}
 }
+
+func TestReimportBeforeNoncurrentDelete(t *testing.T) {
+	e := newEnv(t)
+	e.bucket("b", storage.VersioningEnabled, false)
+	e.lifecycle("b", fltAll+`<NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration>`)
+	old := e.put("b", "k", 1, base, storage.ObjectMeta{})
+	newer := e.put("b", "k", 1, base.Add(time.Hour), storage.ObjectMeta{})
+	e.setNow(time.Now().UTC())
+	e.b.beforeDelete = func(bucket, key, versionID string) {
+		e.b.beforeDelete = nil
+		w, err := e.b.Backend.(storage.VersionImporter).NewVersionWriter(e.ctx, bucket, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = w.Commit(e.ctx, newer)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats := e.run()
+	if _, err := e.b.Backend.GetObjectInfo(e.ctx, "b", "k", old.VersionID); err != nil {
+		t.Fatalf("after reimport %+v, old: %v", stats, err)
+	}
+}
