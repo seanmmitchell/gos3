@@ -203,6 +203,7 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 // VersionIDMarker is then ignored). When truncated, NextKeyMarker /
 // NextVersionIDMarker identify the last entry returned; if that entry is a
 // common prefix, NextKeyMarker is the prefix and NextVersionIDMarker is "".
+// At a remote page limit, markers can instead name the last scanned entry.
 // Both are "" when not truncated.
 func ListObjectVersions(ctx context.Context, b Backend, bucket string, p VersionListParams) (VersionListResult, error) {
 	limit := maxKeys(p.MaxKeys)

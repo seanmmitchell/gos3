@@ -273,8 +273,8 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 			}
 			in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
 			// Do not spend the remaining budget on older versions of a
-			// hidden prefix root. A key-only seek preserves its children.
-			if currentOnly && storage.ListingPrefixRoot(ctx, in.KeyMarker) {
+			// grouped key. A key-only seek preserves its children.
+			if currentOnly && storage.ListingGroupedKey(ctx, in.KeyMarker) {
 				in.VersionIDMarker = ""
 				if track != nil && track.key == in.KeyMarker {
 					track.complete = false

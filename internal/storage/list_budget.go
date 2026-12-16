@@ -3,12 +3,14 @@ package storage
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // Only public, paginated listings have this budget. Background walkers
 // must still exhaust the bucket. The same context crosses prefix seeks.
 type listBudgetKey struct{}
 type listBudget struct {
+	pendingRoot       string
 	remaining         int
 	prefix, delimiter string
 	key, version      string
@@ -29,7 +31,15 @@ func BeforeListPage(ctx context.Context, key, version string) error {
 	if b == nil {
 		return nil
 	}
-	if key != "" && !ListingPrefixRoot(ctx, key) {
+	// A hidden prefix root becomes a safe marker once the scan has
+	// passed all its children. Until then retain the previous safe key.
+	if b.pendingRoot != "" && key > b.pendingRoot && !strings.HasPrefix(key, b.pendingRoot) {
+		b.key, b.version = b.pendingRoot, ""
+		b.pendingRoot = ""
+	}
+	if cp, ok := CommonPrefix(key, b.prefix, b.delimiter); ok && cp == key {
+		b.pendingRoot = key
+	} else if key != "" {
 		b.key, b.version = key, version
 	}
 	if b.remaining == 0 {
@@ -39,13 +49,13 @@ func BeforeListPage(ctx context.Context, key, version string) error {
 	return nil
 }
 
-// ListingPrefixRoot reports keys that cannot serve as hidden progress.
-// A client resuming at a common prefix skips all its visible children.
-func ListingPrefixRoot(ctx context.Context, key string) bool {
+// ListingGroupedKey reports keys within a delimiter group. Current-only
+// listings can seek past their history without skipping the next key.
+func ListingGroupedKey(ctx context.Context, key string) bool {
 	b, _ := ctx.Value(listBudgetKey{}).(*listBudget)
-	if b == nil || b.delimiter == "" {
+	if b == nil {
 		return false
 	}
-	cp, ok := CommonPrefix(key, b.prefix, b.delimiter)
-	return ok && cp == key
+	_, ok := CommonPrefix(key, b.prefix, b.delimiter)
+	return ok
 }
