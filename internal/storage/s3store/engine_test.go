@@ -951,3 +951,103 @@ func TestClosingSnapshot(t *testing.T) {
 		t.Fatalf("state differs:\n got %v\nwant %v", got, want)
 	}
 }
+
+func TestLeaseDeadlineDuringRenewal(t *testing.T) {
+	for _, mixed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mixed=%t", mixed), func(t *testing.T) {
+			v := newEnv(t)
+			failed := make(chan error, 1)
+			const interval = 300 * time.Millisecond
+			const ttl = 1000 * time.Millisecond
+			opts := func(o *EngineOptions) { o.LeaseInterval = interval; o.LeaseTTL = ttl }
+			a, _ := v.mustOpen(func(o *EngineOptions) { opts(o); o.OnFail = func(err error) { failed <- err } })
+			var attempts atomic.Int32
+			fail := func(r *http.Request) int {
+				if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/meta/lease.json") {
+					if attempts.Add(1) > 1 && mixed {
+						time.Sleep(500 * time.Millisecond)
+					}
+					return http.StatusServiceUnavailable
+				}
+				return 0
+			}
+			start := time.Now()
+			v.remote.Fail.Store(&fail)
+			defer v.remote.Fail.Store(nil)
+			select {
+			case err := <-failed:
+				if !errors.Is(err, errLeaseLost) || !errors.Is(err, storage.ErrBackingUnavailable) {
+					t.Fatal(err)
+				}
+			case <-time.After(ttl):
+				t.Fatal("lease loss did not stop service before TTL")
+			}
+			if elapsed := time.Since(start); elapsed >= ttl-interval/2 || attempts.Load() < 2 {
+				t.Fatalf("failed after %v, attempts %d", elapsed, attempts.Load())
+			}
+			if a.State().State != StateFailed {
+				t.Fatal("still serving")
+			}
+			v.remote.Fail.Store(nil)
+			if mixed {
+				b, _ := v.mustOpen(opts)
+				if a.State().State != StateFailed || b.State().State != StateServing {
+					t.Fatal("unexpected ownership after takeover")
+				}
+			}
+		})
+	}
+}
+
+func TestLeaseDelayedReadbackCannotExtendOwnership(t *testing.T) {
+	v := newEnv(t)
+	const ttl = 1500 * time.Millisecond
+	failed := make(chan error, 1)
+	a, _ := v.mustOpen(func(o *EngineOptions) {
+		o.LeaseTTL = ttl
+		o.LeaseInterval = 250 * time.Millisecond
+		o.OnFail = func(err error) { failed <- err }
+	})
+	var puts atomic.Int32
+	fail := func(r *http.Request) int {
+		if strings.HasSuffix(r.URL.Path, "/meta/lease.json") {
+			if r.Method == http.MethodPut && puts.Add(1) > 1 {
+				return http.StatusServiceUnavailable
+			}
+			if r.Method == http.MethodGet && puts.Load() < 4 {
+				return http.StatusForbidden
+			}
+		}
+		return 0
+	}
+	// Only the first renewal lands. Its response is lost and the write is
+	// invisible to the keeper until a much later retry.
+	landed := make(chan struct{}, 1)
+	after := func(r *http.Request) s3clienttest.Fault {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/meta/lease.json") {
+			select {
+			case landed <- struct{}{}:
+			default:
+			}
+			return s3clienttest.Reset
+		}
+		return s3clienttest.Pass
+	}
+	v.remote.Fail.Store(&fail)
+	v.remote.After.Store(&after)
+	defer v.remote.Fail.Store(nil)
+	defer v.remote.After.Store(nil)
+	select {
+	case <-landed:
+	case <-time.After(ttl):
+		t.Fatal("no confirmed server-side write")
+	}
+	select {
+	case err := <-failed:
+		if !errors.Is(err, errLeaseLost) || puts.Load() < 4 {
+			t.Fatalf("unexpected failure %v after %d attempts", err, puts.Load())
+		}
+	case <-time.After(ttl):
+		t.Fatalf("still %v after the last write expired", a.State().State)
+	}
+}

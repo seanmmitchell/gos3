@@ -13,7 +13,7 @@ import (
 
 // The owner lease (P/meta/lease.json).
 //
-// The owner rewrites the lease every LeaseInterval with If-Match on the
+// The owner renews at least every LeaseInterval with If-Match on the
 // ETag of its last write; a 412 means somebody else wrote it (fenced). A
 // server opening the prefix takes the lease when it is absent or released,
 // or once it is older than LeaseTTL. The age is judged by the service's
@@ -26,7 +26,9 @@ import (
 // The lease alone does not fence a paused owner's journal writes; the
 // epoch seals do (see engine.go). It bounds how long a server that lost
 // contact keeps serving reads: without a successful renewal for
-// LeaseTTL - LeaseInterval it fail-stops.
+// LeaseTTL - LeaseInterval it fail-stops, including during a pending PUT.
+// Measure from the start of the last confirmed write so a delayed answer
+// cannot extend ownership.
 
 // leaseDoc is the content of the lease object.
 type leaseDoc struct {
@@ -41,9 +43,10 @@ type leaseDoc struct {
 
 // leaseState is the session's view of its lease.
 type leaseState struct {
-	doc    leaseDoc
-	etag   string
-	lastOK time.Time // local time of the last confirmed write
+	doc     leaseDoc
+	etag    string
+	attempt uint64    // each PUT gets a distinct renewal number, even after a lost reply
+	lastOK  time.Time // local time of the last confirmed write
 }
 
 // leaseToken identifies the last session an engine held. Once that
@@ -146,6 +149,7 @@ func (e *Engine) acquire(ctx context.Context) (*session, error) {
 		doc := leaseDoc{Owner: owner, Epoch: epoch, Host: host, PID: os.Getpid(), Started: time.Now().UTC()}
 		body, _ := json.Marshal(doc)
 		cond.NoRetry = true
+		started := e.now()
 		etag, err := r.put(ctx, key, body, cond)
 		if err != nil {
 			if s3client.IsPreconditionFailed(err) {
@@ -169,7 +173,7 @@ func (e *Engine) acquire(ctx context.Context) (*session, error) {
 			}
 		}
 		s := e.newSession(epoch, owner)
-		s.lease = leaseState{doc: doc, etag: etag, lastOK: e.now()}
+		s.lease = leaseState{doc: doc, etag: etag, lastOK: started}
 		e.mu.Lock()
 		e.token = s.lease.token()
 		e.mu.Unlock()
@@ -191,24 +195,57 @@ func inUse(cur leaseDoc) error {
 func (s *session) leaseLoop() {
 	defer close(s.leaseDone)
 	e := s.e
-	t := time.NewTicker(e.opts.LeaseInterval)
-	defer t.Stop()
+	window := e.opts.LeaseTTL - e.opts.LeaseInterval
+	// Leave time for a renewal even at the minimum TTL of two intervals.
+	interval := max(time.Nanosecond, min(e.opts.LeaseInterval, window/2))
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	deadline := time.NewTimer(window - e.now().Sub(s.lease.lastOK))
+	defer deadline.Stop()
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
-		case <-t.C:
+		case <-deadline.C:
+			if s.leasePaused.Load() {
+				continue
+			}
+			e.failSession(s, errLeaseLost)
+			return
+		case <-tick.C:
 		}
 		if s.leasePaused.Load() {
 			continue
 		}
-		if err := s.renew(); err != nil {
-			e.failSession(s, err)
+		last := s.lease.lastOK
+		if e.now().Sub(last) >= window {
+			e.failSession(s, errLeaseLost)
 			return
 		}
-		if late := e.now().Sub(s.lease.lastOK); late > e.opts.LeaseTTL-e.opts.LeaseInterval {
-			e.failSession(s, fmt.Errorf("%w (last renewal %v ago)", errLeaseLost, late.Round(time.Millisecond)))
+		// Only the keeper reads lease state, and only after joining the renewal.
+		// Failure cancels the request before Close can inspect or release the lease.
+		done := make(chan error, 1)
+		go func() { done <- s.renew() }()
+		select {
+		case <-s.ctx.Done():
+			<-done
 			return
+		case <-deadline.C:
+			e.failSession(s, errLeaseLost)
+			<-done
+			return
+		case err := <-done:
+			if err != nil {
+				e.failSession(s, err)
+				return
+			}
+			if e.now().Sub(last) >= window {
+				e.failSession(s, errLeaseLost)
+				return
+			}
+			if s.lease.lastOK != last {
+				deadline.Reset(window - e.now().Sub(s.lease.lastOK))
+			}
 		}
 	}
 }
@@ -222,11 +259,15 @@ func (s *session) renew() error {
 	ctx, cancel := context.WithTimeout(s.ctx, e.opts.LeaseInterval)
 	defer cancel()
 	next := s.lease.doc
-	next.Renewals++
+	// A readback can surface a write from a previous attempt whose
+	// acknowledgement was lost. Never credit it with this attempt's time.
+	s.lease.attempt++
+	next.Renewals = s.lease.attempt
 	body, _ := json.Marshal(next)
+	started := e.now()
 	etag, err := r.put(ctx, key, body, s3client.PutOptions{IfMatch: s.lease.etag, NoRetry: true})
 	if err == nil {
-		s.lease.doc, s.lease.etag, s.lease.lastOK = next, etag, e.now()
+		s.lease.doc, s.lease.etag, s.lease.lastOK = next, etag, started
 		return nil
 	}
 	if s.ctx.Err() != nil {
@@ -245,7 +286,7 @@ func (s *session) renew() error {
 		return fmt.Errorf("%w: lease taken by host %q pid %d (epoch %d)", ErrFenced, got.Host, got.PID, got.Epoch)
 	case got.Renewals == next.Renewals:
 		// Our write landed.
-		s.lease.doc, s.lease.etag, s.lease.lastOK = got, getETag, e.now()
+		s.lease.doc, s.lease.etag, s.lease.lastOK = got, getETag, started
 	case getETag != s.lease.etag:
 		// Ours, from an earlier write whose outcome we missed.
 		s.lease.doc, s.lease.etag = got, getETag
