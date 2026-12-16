@@ -20,6 +20,7 @@ import (
 // LastModified / Initiated times, so that rules can be evaluated against
 // precise timestamps while the wrapped backend uses the wall clock.
 type clockBackend struct {
+	onWindow func(context.Context)
 	storage.Backend
 	mu        sync.Mutex
 	times     map[string]time.Time // bucket\x00key\x00versionID -> LastModified
@@ -140,6 +141,9 @@ func (c *clockBackend) DeleteVersionIf(ctx context.Context, bucket, key, version
 	}
 	if c.beforeDelete != nil {
 		c.beforeDelete(bucket, key, versionID)
+	}
+	if c.onWindow != nil {
+		c.onWindow(ctx)
 	}
 	nd := c.Backend.(storage.NewerVersionsDeleter)
 	return nd.DeleteVersionIf(ctx, bucket, key, versionID, limit, func(o storage.ObjectInfo, newer []storage.ObjectInfo) error {
@@ -1276,5 +1280,27 @@ func TestWorkerInconsistentWalkKeepsRestoredVersion(t *testing.T) {
 	e.expectStats(e.run(), Stats{Buckets: 1, NoncurrentExpired: 1})
 	if vs := e.versions("b", "k"); len(vs) != 1 || vs[0].VersionID != v2.VersionID {
 		t.Fatalf("versions after second pass = %+v", vs)
+	}
+}
+
+func TestWorkerSharesVersionCursor(t *testing.T) {
+	e := newEnv(t)
+	e.bucket("b", storage.VersioningEnabled, false)
+	e.lifecycle("b", fltAll+`<NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration>`)
+	for i := range 3 {
+		e.put("b", "k", 1, base.Add(time.Duration(i)*time.Hour), storage.ObjectMeta{})
+	}
+	e.setNow(base.Add(5 * 24 * time.Hour))
+	calls := 0
+	e.b.onWindow = func(ctx context.Context) {
+		if calls > 0 && storage.VersionDeleteHint(ctx, "b", "k") != "previous" {
+			t.Error("missing cursor on second delete")
+		}
+		storage.RememberVersionDeleteHint(ctx, "b", "k", "previous")
+		calls++
+	}
+	e.run()
+	if calls != 2 {
+		t.Fatalf("got %d checks", calls)
 	}
 }

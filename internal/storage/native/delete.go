@@ -156,9 +156,8 @@ func (s *Store) deleteLatest(ctx context.Context, t *target, key string) (storag
 }
 
 // DeleteVersionIf implements storage.NewerVersionsDeleter. Under the
-// object's lock, the key's versions are listed newest first down to vid
-// (the remote cannot list the versions newer than a given one any other
-// way), keeping the last limit seen; then the version is read, checked
+// object's lock, read the required newer versions down to vid. A prior
+// seek hint can skip the retained head. Then the version is read, checked
 // with them and deleted as by DeleteObjectIf. A version the listing does
 // not show is ErrVersionNotFound.
 func (s *Store) DeleteVersionIf(ctx context.Context, bucket, key, vid string, limit int, check func(storage.ObjectInfo, []storage.ObjectInfo) error) (storage.DeleteResult, error) {
@@ -181,23 +180,47 @@ func (s *Store) DeleteVersionIf(ctx context.Context, bucket, key, vid string, li
 	)
 	// The walk may prune the key's overlays; it must not take the lock
 	// held here again.
-	err = s.walkVersionInfos(ctx, t, key, "", "", key, func(o storage.ObjectInfo) error {
-		if o.Key != key {
-			return storage.ErrStopWalk // keys extending key sort after it
-		}
-		if o.VersionID == vid {
-			found = true
-			return storage.ErrStopWalk
-		}
-		if len(win) == limit {
-			win = append(win[:0], win[1:]...)
-		}
-		win = append(win, o)
-		return nil
-	})
-	if err != nil {
-		return storage.DeleteResult{}, err
+	hint := storage.VersionDeleteHint(ctx, bucket, key)
+	if hint == vid || hint == storage.NullVersionID || !t.versioned() {
+		hint = ""
 	}
+	var anchor string
+	for {
+		marker := ""
+		if hint != "" {
+			marker = key
+		}
+		anchor = hint
+		err = s.walkVersionInfos(ctx, t, key, marker, hint, key, func(o storage.ObjectInfo) error {
+			if o.Key != key {
+				return storage.ErrStopWalk // keys extending key sort after it
+			}
+			if o.VersionID == vid {
+				found = true
+				return storage.ErrStopWalk
+			}
+			if len(win) == limit {
+				if win[0].VersionID != storage.NullVersionID {
+					anchor = win[0].VersionID
+				}
+				win = append(win[:0], win[1:]...)
+			}
+			win = append(win, o)
+			return nil
+		})
+		if err != nil {
+			return storage.DeleteResult{}, err
+		}
+		if hint == "" || (found && len(win) == limit) {
+			break
+		}
+		// A removed/replaced marker, changed rule or out-of-order target
+		// cannot weaken the check. Restart from the real head.
+		hint = ""
+		win = win[:0]
+		found = false
+	}
+	storage.RememberVersionDeleteHint(ctx, bucket, key, anchor)
 	if !found {
 		return storage.DeleteResult{}, notFound(t.bucket, key, vid)
 	}
