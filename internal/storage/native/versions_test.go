@@ -863,10 +863,6 @@ func TestTaggingUnsupported(t *testing.T) {
 	}
 }
 
-// TestDeleteVersionIfGoneVersionDoesNotDeadlock: DeleteVersionIf lists the
-// key under its object lock; when the version was removed outside gos3 and
-// the key has overlays, the listing prunes them without taking that lock
-// again (H-08). Before, the call never returned and wedged the key.
 func TestWalkRejectsRepeatedToken(t *testing.T) {
 	var calls atomic.Int32
 	h := newHarness(t, s3clienttest.Options{Wrap: func(next http.Handler) http.Handler {
@@ -912,6 +908,10 @@ func TestWalkVersionMarkerCycle(t *testing.T) {
 	}
 }
 
+// TestDeleteVersionIfGoneVersionDoesNotDeadlock: DeleteVersionIf lists the
+// key under its object lock; when the version was removed outside gos3 and
+// the key has overlays, the listing prunes them without taking that lock
+// again (H-08). Before, the call never returned and wedged the key.
 func TestDeleteVersionIfGoneVersionDoesNotDeadlock(t *testing.T) {
 	h := newHarness(t, s3clienttest.Options{}, nil)
 	ctx := t.Context()
