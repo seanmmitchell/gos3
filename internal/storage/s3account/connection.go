@@ -52,7 +52,7 @@ func containerConn(conn *s3store.Connection, region string) s3store.Connection {
 // accepted (the service answers, and up to 20 native buckets' remote
 // buckets can be reached). A failed preparation leaves the backing as it
 // was. commit switches the backing to conn: the home, every container and
-// the native store.
+// the native store. Cancel ctx when abandoning a prepared endpoint change.
 func (b *Backend) PrepareConnection(ctx context.Context, conn s3store.Connection) (commit func(), err error) {
 	if conn.Client == nil {
 		conn.Client, err = s3client.New(s3client.Config{
@@ -68,6 +68,10 @@ func (b *Backend) PrepareConnection(ctx context.Context, conn s3store.Connection
 	}
 	if len(conn.KEK) != 0 && len(conn.KEK) != crypt.KeySize {
 		return nil, fmt.Errorf("s3account: the encryption key has %d bytes, want %d", len(conn.KEK), crypt.KeySize)
+	}
+	endpoint := conn.Endpoint
+	if endpoint == "" {
+		endpoint = conn.Client.Endpoint()
 	}
 	if conn.Endpoint == "" && conn.AccessKey == "" {
 		// A bare client: keep the service description restic uses.
@@ -127,12 +131,21 @@ func (b *Backend) PrepareConnection(ctx context.Context, conn s3store.Connection
 		}
 		prepared[c] = commit
 	}
+	publish, err := b.reserveEndpoint(ctx, endpoint)
+	if err != nil {
+		return nil, err
+	}
 	return func() {
 		b.adminMu.Lock()
 		defer b.adminMu.Unlock()
 		if b.closed.Load() {
 			return
 		}
+		finish := publish()
+		if finish == nil {
+			return
+		}
+		defer finish()
 		b.conn.Store(next)
 		b.mu.RLock()
 		live := make([]*container, 0, len(b.containers))

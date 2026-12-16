@@ -45,10 +45,11 @@ type Backend struct {
 	name  string
 	log   *slog.Logger
 	hooks hooks
-	// endpoint is the service the backing's claims are on: the endpoint
-	// at Open (the claims keep it when a connection change later names
-	// the service differently).
-	endpoint string
+	// claimMu protects endpoint and the current and proposed reservations.
+	claimMu    sync.Mutex
+	endpoint   string
+	heldClaims map[*heldClaim]struct{}
+	moving     *claimMove
 
 	home        *s3store.Backend // nil without a home
 	homeRelease func()
