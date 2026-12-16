@@ -11,6 +11,7 @@ import (
 
 	"github.com/seanmmitchell/gos3/internal/jobs"
 	"github.com/seanmmitchell/gos3/internal/storage"
+	"github.com/seanmmitchell/gos3/internal/storage/copier"
 )
 
 // sampleEntries is the number of source listing entries Validate reads to
