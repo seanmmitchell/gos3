@@ -902,3 +902,21 @@ func TestDeleteVersionIfGoneVersionDoesNotDeadlock(t *testing.T) {
 	// The key is not wedged.
 	h.mustPut("b", "k", []byte("three"), storage.ObjectMeta{})
 }
+
+func TestWalkRejectsRepeatedToken(t *testing.T) {
+	var calls atomic.Int32
+	h := newHarness(t, s3clienttest.Options{Wrap: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("list-type") == "2" && r.URL.Query().Get("prefix") == "probe" && calls.Add(1) <= 2 {
+				io.WriteString(w, "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>A</NextContinuationToken></ListBucketResult>")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}}, nil)
+	h.mk("b", storage.CreateBucketOptions{})
+	err := h.WalkObjects(t.Context(), "b", "probe", "", func(storage.ObjectInfo) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "repeated") || calls.Load() != 2 {
+		t.Fatalf("walk: %v, %d requests", err, calls.Load())
+	}
+}

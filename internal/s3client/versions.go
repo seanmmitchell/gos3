@@ -143,8 +143,13 @@ func (c *Client) ListObjectVersions(ctx context.Context, bucket string, in Versi
 		}
 		out.CommonPrefixes = append(out.CommonPrefixes, prefix)
 	}
-	if out.IsTruncated && out.NextKeyMarker == "" {
-		return VersionListOutput{}, fmt.Errorf("s3client: ListObjectVersions: truncated page without a next key marker")
+	if out.IsTruncated {
+		switch {
+		case out.NextKeyMarker == "":
+			return VersionListOutput{}, fmt.Errorf("s3client: ListObjectVersions: truncated page without a next key marker")
+		case out.NextKeyMarker < in.KeyMarker || out.NextKeyMarker == in.KeyMarker && out.NextVersionIDMarker == in.VersionIDMarker:
+			return VersionListOutput{}, fmt.Errorf("s3client: ListObjectVersions: repeated or backwards version marker")
+		}
 	}
 	return out, nil
 }

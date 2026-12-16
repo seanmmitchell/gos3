@@ -99,6 +99,7 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 	if impossiblePrefix(prefix) {
 		return nil
 	}
+	seen := make(map[string]bool)
 	in := s3client.ListInput{Prefix: prefix[:validPrefixLen(prefix)], StartAfter: startAfter(after), MaxKeys: s.pageSize()}
 	for {
 		var page s3client.ListOutput
@@ -110,6 +111,12 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 		})
 		if err != nil {
 			return s.remoteErr("ListObjectsV2", t, "", bucketOp, err)
+		}
+		if page.IsTruncated {
+			if seen[page.NextContinuationToken] {
+				return s.remoteErr("ListObjectsV2", t, "", bucketOp, errors.New("remote repeated continuation token"))
+			}
+			seen[page.NextContinuationToken] = true
 		}
 		for _, o := range page.Objects {
 			if prefix != "" && o.Key > prefix && !strings.HasPrefix(o.Key, prefix) {
@@ -302,6 +309,9 @@ func (s *Store) rescanKey(ctx context.Context, t *target, key string, deliver fu
 		}
 		if !page.IsTruncated || page.NextKeyMarker == "" {
 			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
 	}
