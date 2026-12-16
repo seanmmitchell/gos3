@@ -78,3 +78,25 @@ func TestMoveAccountClaims(t *testing.T) {
 		t.Fatal("leaked home")
 	}
 }
+
+func TestHoldOldClaimsThroughSwitch(t *testing.T) {
+	r := s3clienttest.Start(t)
+	registry := NewClaims()
+	a := openReady(t, localOptions(t, r, registry, t.TempDir()))
+	release, err := a.claim(Location{Bucket: "remote"}, RoleNative, "native")
+	noErr(t, "claim", err)
+	defer release()
+	start, err := a.reserveEndpoint(t.Context(), "https://new.example.test")
+	noErr(t, "prepare", err)
+	finish := start()
+	if finish == nil {
+		t.Fatal("commit canceled")
+	}
+	if len(registry.Holders(r.URL, "remote")) != 1 {
+		t.Fatal("old claim released during switch")
+	}
+	finish()
+	if len(registry.Holders(r.URL, "remote")) != 0 {
+		t.Fatal("old claim remained after switch")
+	}
+}

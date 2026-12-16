@@ -231,17 +231,20 @@ func (b *Backend) cancelMoveLocked() {
 
 // reserveEndpoint reserves both services until the plan publishes or
 // aborts. New claims made meanwhile participate in the same transaction.
-func (b *Backend) reserveEndpoint(ctx context.Context, endpoint string) (func() bool, error) {
+func (b *Backend) reserveEndpoint(ctx context.Context, endpoint string) (func() func(), error) {
 	b.claimMu.Lock()
 	defer b.claimMu.Unlock()
 	if b.moving != nil {
 		return nil, fmt.Errorf("%w: endpoint change in progress", ErrClaimed)
 	}
 	if serviceKey(endpoint) == serviceKey(b.endpoint) {
-		return func() bool {
+		return func() func() {
 			b.claimMu.Lock()
 			defer b.claimMu.Unlock()
-			return serviceKey(b.endpoint) == serviceKey(endpoint)
+			if serviceKey(b.endpoint) != serviceKey(endpoint) {
+				return nil
+			}
+			return func() {}
 		}, nil
 	}
 	for h := range b.heldClaims {
@@ -263,19 +266,24 @@ func (b *Backend) reserveEndpoint(ctx context.Context, endpoint string) (func() 
 			b.cancelMoveLocked()
 		}
 	})
-	return func() bool {
+	return func() func() {
 		b.claimMu.Lock()
 		defer b.claimMu.Unlock()
 		if b.moving != move || !move.stop() {
-			return false
+			return nil
 		}
-		for h := range b.heldClaims {
-			h.release()
-			h.release, h.next = h.next, nil
-			h.claim.Endpoint = endpoint
+		// The caller holds adminMu until all clients have switched.
+		// Keep the old reservations throughout remote I/O.
+		return func() {
+			b.claimMu.Lock()
+			defer b.claimMu.Unlock()
+			for h := range b.heldClaims {
+				h.release()
+				h.release, h.next = h.next, nil
+				h.claim.Endpoint = endpoint
+			}
+			b.endpoint = endpoint
+			b.moving = nil
 		}
-		b.endpoint = endpoint
-		b.moving = nil
-		return true
 	}, nil
 }

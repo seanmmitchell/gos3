@@ -138,9 +138,14 @@ func (b *Backend) PrepareConnection(ctx context.Context, conn s3store.Connection
 	return func() {
 		b.adminMu.Lock()
 		defer b.adminMu.Unlock()
-		if b.closed.Load() || !publish() {
+		if b.closed.Load() {
 			return
 		}
+		finish := publish()
+		if finish == nil {
+			return
+		}
+		defer finish()
 		b.conn.Store(next)
 		b.mu.RLock()
 		live := make([]*container, 0, len(b.containers))
