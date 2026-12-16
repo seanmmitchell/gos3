@@ -58,7 +58,7 @@ func attrsFromHeader(key string, resp *http.Response) ObjectAttrs {
 		a.Date = t.UTC()
 	}
 	// A ranged GET reports the full size in Content-Range.
-	if cr := resp.Header.Get("Content-Range"); cr != "" {
+	if cr := resp.Header.Get("Content-Range"); resp.StatusCode == http.StatusPartialContent && cr != "" {
 		if i := strings.LastIndexByte(cr, '/'); i >= 0 {
 			if n, err := strconv.ParseInt(cr[i+1:], 10, 64); err == nil {
 				a.Size = n
@@ -169,6 +169,9 @@ func (c *Client) HeadObjectWith(ctx context.Context, bucket, key string, opts He
 		return ObjectAttrs{}, err
 	}
 	drain(resp)
+	if resp.StatusCode != http.StatusOK || resp.Header.Values("Content-Range") != nil || resp.ContentLength < 0 {
+		return ObjectAttrs{}, errors.New("s3client: expected a full HEAD response with Content-Length")
+	}
 	return attrsFromHeader(key, resp), nil
 }
 
@@ -211,7 +214,7 @@ func (c *Client) GetObject(ctx context.Context, bucket, key string, opts GetOpti
 			_ = resp.Body.Close()
 			return nil, ObjectAttrs{}, err
 		}
-	} else if resp.StatusCode != http.StatusOK {
+	} else if resp.StatusCode != http.StatusOK || resp.Header.Values("Content-Range") != nil {
 		_ = resp.Body.Close()
 		return nil, ObjectAttrs{}, errors.New("s3client: unexpected partial object response")
 	}
