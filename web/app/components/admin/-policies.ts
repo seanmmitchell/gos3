@@ -303,6 +303,9 @@ function doc(...statements: PolicyStatement[]): PolicyDocument {
   return { Version: POLICY_VERSION, Statement: statements }
 }
 
+// Grant changes to ACLs, tags, retention and legal holds separately.
+const objectReadWrite = ['s3:GetObject', 's3:GetObjectVersion', 's3:GetObjectTagging', 's3:GetObjectVersionTagging', 's3:GetObjectAttributes', 's3:PutObject', 's3:DeleteObject', 's3:DeleteObjectVersion', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts']
+
 export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
   {
     id: 'readonly-bucket',
@@ -321,7 +324,7 @@ export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
   {
     id: 'readwrite-bucket',
     label: 'Read-write bucket',
-    description: 'Full object access (list, read, write, delete, multipart) in one bucket.',
+    description: 'List, read, upload and delete objects and versions in one bucket. Grant ACL, tag and object lock changes separately.',
     params: ['bucket'],
     required: ['bucket'],
     build: ({ bucket }) => {
@@ -336,7 +339,7 @@ export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
         {
           Sid: 'ReadWriteObjects',
           Effect: 'Allow',
-          Action: ['s3:GetObject*', 's3:PutObject*', 's3:DeleteObject*', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
+          Action: [...objectReadWrite],
           Resource: [s3Arn(b, '*')]
         }
       )
@@ -373,7 +376,7 @@ export const IAM_POLICY_TEMPLATES: readonly IamPolicyTemplate[] = [
         {
           Sid: 'OwnObjects',
           Effect: 'Allow',
-          Action: ['s3:GetObject*', 's3:PutObject*', 's3:DeleteObject*', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
+          Action: [...objectReadWrite],
           Resource: [s3Arn(b, '${aws:username}/*')]
         }
       )
