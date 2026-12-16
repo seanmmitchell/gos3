@@ -484,6 +484,11 @@ func (s *Server) handlePutBucketLifecycle(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return err
 	}
+	// Escaping and generated rule IDs can expand a valid request past
+	// the limit used by both GET and the lifecycle worker.
+	if len(out) > lifecycle.MaxConfigSize {
+		return s3err.ErrMaxMessageLengthExceeded
+	}
 	if err := s.storeBucketConfig(ctx, rc, storage.ConfigLifecycle, out); err != nil {
 		return err
 	}
