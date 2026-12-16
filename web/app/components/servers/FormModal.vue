@@ -99,7 +99,10 @@ function checkDisconnect() {
   return false
 }
 
-watch(() => props.connection && store.byId(props.connection.id)?.secretAccessKey, () => {
+watch(() => {
+  const source = props.connection ?? props.credentialsFrom
+  return source && store.byId(source.id)?.secretAccessKey
+}, () => {
   if (open.value) checkDisconnect()
 })
 
@@ -127,8 +130,15 @@ watch(open, (v) => {
 watch(reuseCredentials, (v) => {
   if (!props.credentialsFrom) return
   if (v) {
-    model.value.accessKeyId = props.credentialsFrom.accessKeyId
-    model.value.secretAccessKey = props.credentialsFrom.secretAccessKey
+    const source = store.byId(props.credentialsFrom.id)
+    if (!source || !hasCredentials(source)) {
+      reuseCredentials.value = false
+      return
+    }
+    credentialCurrent = store.credentialGuard(source.id)
+    if (!checkDisconnect()) return
+    model.value.accessKeyId = source.accessKeyId
+    model.value.secretAccessKey = source.secretAccessKey
   } else if (model.value.accessKeyId === props.credentialsFrom.accessKeyId && model.value.secretAccessKey === props.credentialsFrom.secretAccessKey) {
     model.value.accessKeyId = ''
     model.value.secretAccessKey = ''
@@ -143,7 +153,7 @@ const fromIsRoot = computed(() => !!props.credentialsFrom && !!store.statusOf(pr
  * while the form holds those keys and the endpoint is another host.
  */
 const reuseHost = computed(() => {
-  const from = props.credentialsFrom
+  const from = props.credentialsFrom && store.byId(props.credentialsFrom.id)
   if (!from || !hasCredentials(from) || editing.value) return undefined
   if (model.value.accessKeyId.trim() !== from.accessKeyId || model.value.secretAccessKey !== from.secretAccessKey) return undefined
   return credentialReuseHost(model.value.endpoint, from)
