@@ -18,6 +18,7 @@ import (
 	"go.etcd.io/bbolt"
 
 	"github.com/seanmmitchell/gos3/internal/config"
+	"github.com/seanmmitchell/gos3/internal/copyjob"
 	"github.com/seanmmitchell/gos3/internal/iam"
 	"github.com/seanmmitchell/gos3/internal/jobs"
 	"github.com/seanmmitchell/gos3/internal/storage"
@@ -183,6 +184,11 @@ func (r restoreRunner) Validate(ctx context.Context, raw json.RawMessage) (json.
 	case onExistingFail, onExistingMerge:
 	default:
 		return nil, nil, invalidSpec("onExisting %q: want %q or %q", spec.OnExisting, onExistingFail, onExistingMerge)
+	}
+	if m, err := s.manager(); err == nil {
+		if err := copyjob.CheckRestoreTarget(m, spec.Target.Bucket, spec.OnExisting == onExistingFail, nil); err != nil {
+			return nil, nil, err
+		}
 	}
 	switch spec.Configs {
 	case "":
@@ -444,6 +450,12 @@ func (r *restoreRun) bucketDoc(ctx context.Context) (*bucketDoc, error) {
 func (r *restoreRun) prepareTarget(ctx context.Context, doc *bucketDoc) error {
 	s, spec := r.s, r.spec
 	target := spec.Target.Bucket
+	if m, err := s.manager(); err == nil {
+		j := r.h.Job()
+		if err := copyjob.CheckRestoreTarget(m, target, spec.OnExisting == onExistingFail, &j); err != nil {
+			return jobs.Permanent(err)
+		}
+	}
 	_, err := s.router.GetBucket(ctx, target)
 	switch {
 	case errors.Is(err, storage.ErrBucketNotFound):

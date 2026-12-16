@@ -310,21 +310,40 @@ type otherJob struct {
 	src, dst keyRange
 }
 
-// activeJobs returns the unfinished copy and mirror jobs of the attached
+// RestoreKind names the restore writer shared with resticsnap.
+const RestoreKind = "restic-restore"
+
+// CheckRestoreTarget treats a restore as a whole-bucket writer. At run
+// start use the same ordering as copies, including the ID tie breaker.
+func CheckRestoreTarget(m *jobs.Manager, bucket string, fail bool, current *jobs.Job) error {
+	sp := Spec{Kind: RestoreKind, Target: TargetSpec{Bucket: bucket}}
+	if fail {
+		sp.Options.OnExisting = OnExistingFail
+	}
+	return checkJobs(&sp, activeWriters(m, func(o jobs.Job) bool { return current == nil || older(o, *current) }))
+}
+
+// activeJobs returns the unfinished copy, mirror and restore jobs of the attached
 // Manager for which keep (nil: every one) returns true.
 func (s *Service) activeJobs(keep func(jobs.Job) bool) []otherJob {
-	m := s.mgr.Load()
+	return activeWriters(s.mgr.Load(), keep)
+}
+
+func activeWriters(m *jobs.Manager, keep func(jobs.Job) bool) []otherJob {
 	if m == nil {
 		return nil
 	}
 	list := m.List(jobs.Filter{Match: func(j jobs.Job) bool {
-		return (j.Kind == KindCopy || j.Kind == KindMirror) && !j.State.Finished() && (keep == nil || keep(j))
+		return (j.Kind == KindCopy || j.Kind == KindMirror || j.Kind == RestoreKind) && !j.State.Finished() && (keep == nil || keep(j))
 	}})
 	out := make([]otherJob, 0, len(list))
 	for _, j := range list {
 		var sp Spec
 		if err := json.Unmarshal(j.Spec, &sp); err != nil {
 			continue
+		}
+		if j.Kind == RestoreKind {
+			sp.Target.Prefix = ""
 		}
 		out = append(out, otherJob{id: j.ID, kind: j.Kind, src: sp.srcRange(), dst: sp.dstRange()})
 	}
@@ -333,15 +352,21 @@ func (s *Service) activeJobs(keep func(jobs.Job) bool) []otherJob {
 
 // olderJobs returns the active copy and mirror jobs created before j.
 func (s *Service) olderJobs(j jobs.Job) []otherJob {
-	return s.activeJobs(func(o jobs.Job) bool {
-		if o.ID == j.ID {
-			return false
-		}
-		if c := o.CreatedAt.Compare(j.CreatedAt); c != 0 {
-			return c < 0
-		}
-		return o.ID < j.ID
-	})
+	return s.activeJobs(func(o jobs.Job) bool { return older(o, j) })
+}
+
+func older(o, j jobs.Job) bool {
+	if o.ID == j.ID {
+		return false
+	}
+	// A failed writer can be resumed after a newer writer was accepted.
+	if j.LastError != "" || len(j.Checkpoint) > 0 {
+		return true
+	}
+	if c := o.CreatedAt.Compare(j.CreatedAt); c != 0 {
+		return c < 0
+	}
+	return o.ID < j.ID
 }
 
 // checkJobs checks a job against the other active jobs: nothing may be
@@ -354,6 +379,8 @@ func checkJobs(sp *Spec, others []otherJob) error {
 	for _, o := range others {
 		switch {
 		case !o.dst.overlaps(dst):
+		case o.kind == RestoreKind:
+			return conflictf("the target %s is reserved by restore job %s", dst, o.id)
 		case o.kind == KindMirror:
 			return conflictf("the target %s is the target of the active mirror job %s", dst, o.id)
 		case sp.mirror():

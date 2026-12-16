@@ -181,7 +181,11 @@ that the target cannot store fails the job.
   of an active mirror, and a mirror may not target the range of another
   active job (`409`). These checks run again when a job starts, against
   the jobs created before it, so two jobs submitted at once cannot both
-  pass. A resumed job also checks every currently active job.
+  pass. A resumed copy also checks every currently active job.
+  A restic restore reserves the entire destination bucket against subsequent
+  copies, mirrors and restores. A restore cannot overlap an active mirror.
+  Fail-mode restores also reject an existing copy writer. Merge mode can
+  join an existing non-mirror copy.
 - **Buckets are pinned to their incarnations**: a retry or resume refuses
   a source or target that was deleted and recreated under the same name.
   For native buckets, the job checks the remote bucket's creation date on
