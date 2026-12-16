@@ -17,7 +17,14 @@ func TestAuxRepositoryIncarnation(t *testing.T) {
 	e.put("b1", "k", "old", storage.ObjectMeta{})
 	e.configure("b1", cfg)
 	old := e.location("b1")
+	// Simulate a scheduler record written before instance IDs were persisted.
+	e.svc.updateState("b1", func(st *bucketState) { st.InstanceID = "" })
 	id := e.snapshot("b1").Snapshot
+	data, statusErr := e.svc.Status(ctx, "b1")
+	var upgraded statusDoc
+	if statusErr != nil || json.Unmarshal(data, &upgraded) != nil || upgraded.LastSnapshot != id || id == "" {
+		t.Fatalf("upgraded: %s %v", data, statusErr)
+	}
 	oldStage := e.svc.stateOf("b1").Stage
 	if oldStage == "" {
 		t.Fatal("no stage")

@@ -159,13 +159,20 @@ func (r snapshotRunner) Run(ctx context.Context, h *jobs.Handle) error {
 	switch {
 	case err == nil:
 		s.updateState(spec.Bucket, func(st *bucketState) {
+			if st.InstanceID != run.info.InstanceID {
+				return
+			}
 			st.LastSuccessAt, st.LastSnapshot, st.LastError = s.now(), run.status.Snapshot, ""
 			st.Repository = run.loc.Repository
 		})
 		run.log.Info("resticsnap: snapshot saved", "snapshot", run.status.Snapshot, "keys", run.status.Keys,
 			"materialized", run.status.Materialized, "partials", run.status.Partials, "forgotten", run.status.Forgotten)
 	case ctx.Err() == nil:
-		s.updateState(spec.Bucket, func(st *bucketState) { st.LastError = err.Error() })
+		s.updateState(spec.Bucket, func(st *bucketState) {
+			if st.InstanceID == run.info.InstanceID {
+				st.LastError = err.Error()
+			}
+		})
 	}
 	return err
 }
@@ -260,6 +267,23 @@ func (r *snapRun) run(ctx context.Context) (err error) {
 			return storage.ErrBucketNotFound
 		}
 		r.bucketID = r.info.InstanceID
+	}
+	// A pre-upgrade configuration can run without another PutConfig.
+	// Bind only unversioned scheduler state to the verified live bucket.
+	bound := false
+	s.updateState(r.bucket, func(st *bucketState) {
+		if st.InstanceID == "" {
+			st.InstanceID = r.info.InstanceID
+			tc := cfg.Target
+			st.Target = &tc
+			if tc.Repo != "" {
+				st.AuxRepo = tc.Repo
+			}
+		}
+		bound = st.InstanceID == r.info.InstanceID
+	})
+	if !bound {
+		return storage.ErrBucketNotFound
 	}
 	r.tags = []string{TagSnapshot, restic.BucketTag(r.bucket)}
 	if r.bucketID != "" {
