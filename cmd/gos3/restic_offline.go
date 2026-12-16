@@ -282,6 +282,12 @@ func (o *offlineSource) fsArchive(ctx context.Context, b offlineBacking, bucket 
 	if !validBucketID(id) {
 		return restic.Location{}, fmt.Errorf("backing %q: bucket %q has an unexpected ID %q", b.name, bucket, id)
 	}
+
+	// Case-insensitive file systems can open the same key under several
+	// spellings. Bind the KDF only to the canonical randomHex(8) ID.
+	if o.migrate && !regexp.MustCompile("^[0-9a-f]{16}$").MatchString(id) {
+		return restic.Location{}, errors.New("migration requires a canonical lowercase filesystem bucket ID")
+	}
 	recPath := filepath.Join(sys, "keys", id+".restic.json")
 	rec, err := readFSRecord(recPath)
 	switch {

@@ -686,7 +686,7 @@ func TestOfflinePasswordMigration(t *testing.T) {
 	ctx := t.Context()
 	data := t.TempDir()
 	sys := fsSystemDir(data)
-	const id = "abc123"
+	const id = "abc123456789abcd"
 	master := bytes.Repeat([]byte{77}, 32)
 	loc := restic.Location{Repository: filepath.Join(sys, "restic", id), Password: restic.PasswordFromKey(master)}
 	if err := os.MkdirAll(filepath.Join(sys, "keys"), 0700); err != nil {
@@ -719,6 +719,14 @@ func TestOfflinePasswordMigration(t *testing.T) {
 	if err := run("env"); err == nil {
 		t.Fatal("legacy credential exported")
 	}
+	args[len(args)-1] = strings.ToUpper(id)
+	if err := run("migrate-password"); err == nil {
+		t.Fatal("accepted a noncanonical bucket ID")
+	}
+	if after, err := os.ReadFile(record); err != nil || !bytes.Equal(after, raw) {
+		t.Fatal("changed recovery record for noncanonical ID")
+	}
+	args[len(args)-1] = id
 	if err := run("migrate-password"); err != nil {
 		t.Fatal(err)
 	}

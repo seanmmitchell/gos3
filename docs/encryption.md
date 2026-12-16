@@ -330,6 +330,7 @@ hold. Empty objects are never archived, so they cannot be recovered.
 ### The `gos3 restic` command
 
 ```
+gos3 restic migrate-password --bucket NAME --backing NAME [--bucket-id ID] OFFLINE-SOURCE
 gos3 restic env     --bucket NAME [--snapshots] [--shell bash|powershell|json] SOURCE
 gos3 restic exec    --bucket NAME [--snapshots] SOURCE -- RESTIC-ARGUMENTS...
 gos3 restic objects --bucket NAME [--key KEY | --prefix PREFIX] [--json] SOURCE
@@ -338,6 +339,7 @@ gos3 restic recover --bucket NAME --key KEY [--at TIME] [-o FILE] SOURCE
 
 | Subcommand | Does |
 |---|---|
+| `migrate-password` | [migrates a legacy bucket repository](#bucket-repository-passwords) offline with the server stopped |
 | `env` | prints statements setting `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` and, for s3 repositories, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_DEFAULT_REGION`: `export NAME='value'` for bash (the default: `eval "$(gos3 restic env ...)"`), `$env:NAME = 'value'` for PowerShell (`gos3 restic env ... --shell powershell \| Out-String \| Invoke-Expression`; the output is pure ASCII because PowerShell decodes a program's output in the console's code page, not UTF-8, so a value that is not printable ASCII is written as `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('...'))` and non-ASCII characters in comments show as `?`), or with `--shell json` an object `{"bucket", "backing", "purpose", "env": {...}, "options": [...]}`. The `-o` options restic needs are listed in a comment |
 | `exec` | runs `restic` (from `PATH`, 0.17.1 or newer) with that environment, `--repo` and the `-o` options; its exit code is restic's. The secrets reach restic's environment only |
 | `objects` | lists the per-version archive: one line per archived version with its time, snapshot, size and decoded key (`--json`: a list of `{"key", "archived", "snapshot", "shortId", "size"}`) |
@@ -375,7 +377,7 @@ SOURCE says where the repository and its password come from:
   (its data directory, for a server configured by flags) or `--offline`
   (`GOS3_CONFIG` and the `GOS3_*` variables only). Backings added through
   the admin API are read from `backings.json` in the system directory and
-  the bucket's primary from `placements.json`. Nothing is written.
+  the bucket's primary from `placements.json`. Only the explicit password migration changes the recovery record and repository keys.
   - fs backings: the bucket's ID comes from the backing's metadata
     database, opened read-only. A running server holds it locked: the
     command then fails and suggests `--server`. A bucket that no longer
@@ -388,8 +390,9 @@ SOURCE says where the repository and its password come from:
     (`.gos3/s3/<backing>/state.db`) name for the bucket. A backing with a
     home keeps its bucket registry in the home's journal, which only the
     server reads: offline, only wrapped buckets in the home itself (the
-    default container) are found, and buckets in other containers need
-    `--server`. `--bucket-id` chooses between records of former buckets
+    default container) are found. For other containers use `--server` for
+    recovery or the separate offline configuration described under
+    [bucket repository passwords](#bucket-repository-passwords) for migration. `--bucket-id` chooses between records of former buckets
     of the same name, as on fs backings.
   - `--snapshots`: the repository the bucket's schedule names, read from
     the snapshot scheduler's state (`.gos3/restic-snapshots.json`): the
@@ -719,6 +722,7 @@ gos3 restic migrate-password --config gos3.yaml --backing default --bucket NAME
 ```
 
 Use `--bucket-id ID` for a former bucket when its name is ambiguous.
+Use the exact lowercase filesystem ID printed in its record filename.
 The command uses the same lookup as offline recovery. For a wrapped
 container outside a configured home, use a separate offline configuration
 pointing the backing's home at that container and prefix. The command

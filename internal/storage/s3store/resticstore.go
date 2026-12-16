@@ -24,7 +24,7 @@ import (
 //     with the backing's current credentials; its password derives from
 //     the master key according to the recovery record;
 //   - the recovery record keys/<bucket-id>.restic.json holds
-//     {initialized, repository, bucket} and never the password, which
+//     {initialized, repository, bucket, kdf} and never the password, which
 //     derives from the wrapped master key next to it;
 //   - a version's snapshot ID is kept in the index (blobRef.Restic); empty
 //     objects never reach restic;

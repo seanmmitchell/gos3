@@ -164,8 +164,9 @@ func writeRecovery(path string, rec restic.Record, password string) error {
 	raw, err := json.Marshal(resticRepository{
 		Initialized: rec.Initialized,
 		Repository:  rec.Repository,
-		KDF:         rec.KDF, Password: password,
-		Bucket: rec.Bucket,
+		KDF:         rec.KDF,
+		Password:    password,
+		Bucket:      rec.Bucket,
 	})
 	if err != nil {
 		return err
