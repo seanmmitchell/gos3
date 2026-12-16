@@ -14,7 +14,17 @@ func TestLifecycleRetainedWindow(t *testing.T) {
 	h.mkVersioned("bkt")
 	native.SetListPage(h.st, 10)
 	var ids []string
-	for range 400 {
+	for i := range 400 {
+		if i == 201 {
+			if err := h.SetBucketVersioning(t.Context(), "bkt", storage.VersioningSuspended); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if i == 202 {
+			if err := h.SetBucketVersioning(t.Context(), "bkt", storage.VersioningEnabled); err != nil {
+				t.Fatal(err)
+			}
+		}
 		ids = append(ids, h.mustPut("bkt", "k", nil, storage.ObjectMeta{}).VersionID)
 	}
 	var lists atomic.Int64

@@ -200,7 +200,9 @@ func (s *Store) DeleteVersionIf(ctx context.Context, bucket, key, vid string, li
 				return storage.ErrStopWalk
 			}
 			if len(win) == limit {
-				anchor = win[0].VersionID
+				if win[0].VersionID != storage.NullVersionID {
+					anchor = win[0].VersionID
+				}
 				win = append(win[:0], win[1:]...)
 			}
 			win = append(win, o)
