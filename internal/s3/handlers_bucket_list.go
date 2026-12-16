@@ -208,9 +208,9 @@ func listingOwner(bi storage.BucketInfo) *Owner {
 }
 
 // handleListObjects implements ListObjects (V1): prefix, delimiter, marker,
-// max-keys (0..1000) and encoding-type=url. NextMarker is only returned
-// when a delimiter was given and the result is truncated (clients use the
-// last Key otherwise); Owner is always included.
+// max-keys (0..1000) and encoding-type=url. NextMarker accompanies truncated
+// delimiter pages or hidden progress beyond the last visible key.
+// Owner is always included.
 func (s *Server) handleListObjects(w http.ResponseWriter, r *http.Request, rc *reqContext) error {
 	ctx := r.Context()
 	p, err := parseObjectListParams(rc.query)
@@ -238,7 +238,9 @@ func (s *Server) handleListObjects(w http.ResponseWriter, r *http.Request, rc *r
 			return bucketError(err, rc.bucket)
 		}
 		res.IsTruncated = lr.IsTruncated
-		if lr.IsTruncated && p.delimiter != "" {
+		// A native page can end on a hidden key, with no Contents
+		// entry from which a V1 client could infer its next marker.
+		if lr.IsTruncated && (p.delimiter != "" || len(lr.Objects) == 0 || lr.Objects[len(lr.Objects)-1].Key != lr.NextAfter) {
 			res.NextMarker = p.enc(lr.NextAfter)
 		}
 		res.Contents = p.contents(lr.Objects, listingOwner(bi))

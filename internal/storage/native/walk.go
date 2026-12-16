@@ -51,7 +51,7 @@ func (s *Store) WalkObjects(ctx context.Context, bucket, prefix, after string, f
 	if !t.versioned() {
 		return s.walkCurrent(ctx, t, prefix, after, fn)
 	}
-	return s.walkVersions(ctx, t, prefix, after, "", "", func(e s3client.ObjectAttrs, first bool) error {
+	return s.walkVersions(ctx, t, prefix, after, "", "", true, func(e s3client.ObjectAttrs, first bool) error {
 		if !first || e.DeleteMarker {
 			return nil
 		}
@@ -86,7 +86,7 @@ func (s *Store) walkVersionInfos(ctx context.Context, t *target, prefix, keyMark
 	if keyMarker == "" {
 		versionIDMarker = ""
 	}
-	return s.walkVersions(ctx, t, prefix, keyMarker, versionIDMarker, held, func(e s3client.ObjectAttrs, first bool) error {
+	return s.walkVersions(ctx, t, prefix, keyMarker, versionIDMarker, held, false, func(e s3client.ObjectAttrs, first bool) error {
 		info := s.listedInfo(t, e.Key, e)
 		info.IsLatest = e.IsLatest && first
 		return fn(info)
@@ -100,8 +100,12 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 		return nil
 	}
 	in := s3client.ListInput{Prefix: prefix[:validPrefixLen(prefix)], StartAfter: startAfter(after), MaxKeys: s.pageSize()}
+	var scanned string
 	for {
 		var page s3client.ListOutput
+		if err := storage.BeforeListPage(ctx, scanned, ""); err != nil {
+			return err
+		}
 		fetched := time.Now()
 		err := s.call(ctx, t, func(c *s3client.Client) error {
 			var err error
@@ -139,6 +143,9 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if n := len(page.Objects); n > 0 {
+			scanned = startAfter(page.Objects[n-1].Key)
+		}
 		in.ContinuationToken = page.NextContinuationToken
 	}
 }
@@ -152,7 +159,7 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 // have gone: their overlays are pruned (pruneListed) once the walk moved
 // past the key. Pruning takes the key's object lock, except for held, a
 // key whose lock the caller holds already (the lock is not reentrant).
-func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, vidMarker, held string,
+func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, vidMarker, held string, currentOnly bool,
 	fn func(e s3client.ObjectAttrs, first bool) error) error {
 	if impossiblePrefix(prefix) {
 		return nil
@@ -208,6 +215,9 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 	err := func() error {
 		for {
 			var page s3client.VersionListOutput
+			if err := storage.BeforeListPage(ctx, startAfter(in.KeyMarker), in.VersionIDMarker); err != nil {
+				return err
+			}
 			fetched = time.Now()
 			err := s.call(ctx, t, func(c *s3client.Client) error {
 				var err error
@@ -262,6 +272,39 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 				return err
 			}
 			in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
+			// Do not spend the remaining budget on older versions of a
+			// grouped key. A key-only seek preserves its children.
+			if currentOnly && storage.ListingGroupedKey(ctx, in.KeyMarker) {
+				if group, probe := storage.LastGroupProbe(ctx, in.KeyMarker); probe {
+					var visible s3client.ListOutput
+					err := s.call(ctx, t, func(c *s3client.Client) error {
+						var err error
+						visible, err = c.ListObjectsV2(ctx, t.b.Remote, s3client.ListInput{Prefix: group, StartAfter: startAfter(in.KeyMarker), MaxKeys: 1000})
+						return err
+					})
+					if err != nil {
+						return s.remoteErr("ListObjectsV2", t, "", bucketOp, err)
+					}
+					for _, o := range visible.Objects {
+						if !utf8.ValidString(o.Key) || !strings.HasPrefix(o.Key, group) || o.Key <= in.KeyMarker {
+							continue
+						}
+						// Only a common prefix is emitted, so no version metadata is needed.
+						if err := fn(o, true); err != nil {
+							return err
+						}
+						return storage.EndGroupProbe(ctx, group)
+					}
+					if !visible.IsTruncated {
+						return storage.EndGroupProbe(ctx, group)
+					}
+					return storage.BeforeListPage(ctx, "", "")
+				}
+				in.VersionIDMarker = ""
+				if track != nil && track.key == in.KeyMarker {
+					track.complete = false
+				}
+			}
 		}
 	}()
 	if errors.Is(err, storage.ErrStopWalk) {
@@ -284,6 +327,9 @@ func (s *Store) rescanKey(ctx context.Context, t *target, key string, deliver fu
 	in := s3client.VersionListInput{Prefix: key, MaxKeys: s.pageSize()}
 	for {
 		var page s3client.VersionListOutput
+		if err := storage.BeforeListPage(ctx, startAfter(in.KeyMarker), in.VersionIDMarker); err != nil {
+			return err
+		}
 		err := s.call(ctx, t, func(c *s3client.Client) error {
 			var err error
 			page, err = c.ListObjectVersions(ctx, t.b.Remote, in)
