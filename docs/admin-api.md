@@ -941,7 +941,11 @@ envelope and `X-Gos3-Proxy: error`; network/dial/redirect failures return 502
 CORS/policy headers are stripped; sandbox CSP prevents active content executing
 under the relay origin. PDF responses are served as attachments because browser
 PDF viewers do not reliably enforce the sandbox. Responses are not cached.
-Redirects and nested relays are refused; discovery's DNS and dial-time address
+Redirects and nested relays are refused. Each outgoing request carries
+`Gos3-Relay-Hop: 1`. A receiving relay rejects this header before forwarding.
+Preserve it through reverse proxies, especially when rewriting paths. A proxy
+that strips it can hide a rewritten relay endpoint. Object keys may contain
+the relay path. Discovery's DNS and dial-time address
 guards block metadata and invalid addresses while allowing LAN and loopback
 destinations. Environment HTTP proxies
 are not used. The client's CORS origin must be allowed by the relay.
