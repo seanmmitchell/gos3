@@ -497,7 +497,7 @@ See the doc comments in `storage.go`. Key points:
     resolves each bucket's binding (remote bucket, region, owned) and
     recorded versioning/lock on every operation, reports contradicting
     remote answers (`OnDrift`), and the backing then refreshes the record.
-    Remote errors map as in `native/errors.go` (bucket-level failures →
+    Remote errors map as in `native/errors.go` (bucket-level failures and object 503s without a code →
     `ErrBucketUnavailable`, object-level 403 → `ErrRemoteDenied`, other 4xx
     → `ErrRemoteRejected`, 5xx/transport → `ErrBackingUnavailable`).
   - **Dispatch** (`dispatch.go`): wrapped buckets forward everything to
