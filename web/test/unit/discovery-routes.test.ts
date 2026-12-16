@@ -122,10 +122,11 @@ describe('review round 2: global concurrency limits', () => {
     stubH3()
     const handler = (await import('~~/server/api/discovery/scan.post')).default as unknown as Handler
     const event = fakeEvent({ 'host': 'localhost:3000', 'content-type': 'application/json' }, { targets: ['127.0.0.1'] })
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const result = handler(event)
-      await vi.advanceTimersByTimeAsync(0)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(scanGate.waiters).toHaveLength(1)
       expect(scanSlots.inUse).toBe(1)
       await vi.advanceTimersByTimeAsync(299_999)
       expect(scanSlots.inUse).toBe(1)
