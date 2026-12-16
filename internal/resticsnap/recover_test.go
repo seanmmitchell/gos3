@@ -88,6 +88,7 @@ func TestCrashStageRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer s.Stop()
 	for _, b := range []string{"dirty", "bad", "clean"} {
 		checkStagePath(t, filepath.Join(path(b), "work"), false)
 		checkStagePath(t, filepath.Join(path(b), "tree", "object"), b == "clean")
@@ -126,7 +127,8 @@ func TestCrashStageRecovery(t *testing.T) {
 }
 
 func TestCustomStageOwnership(t *testing.T) {
-	root := t.TempDir()
+	sys := t.TempDir()
+	root := filepath.Join(sys, "restic-stage")
 	other := filepath.Join(root, "0123456789abcdef", "reports")
 	if err := os.MkdirAll(other, 0700); err != nil {
 		t.Fatal(err)
@@ -135,7 +137,7 @@ func TestCustomStageOwnership(t *testing.T) {
 	if err := os.WriteFile(report, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	opts := Options{StageDir: root, Router: &multi.Router{}, SystemDir: t.TempDir()}
+	opts := Options{Router: &multi.Router{}, SystemDir: sys}
 	owner, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -152,6 +154,7 @@ func TestCustomStageOwnership(t *testing.T) {
 	stageFixture(t, stage)
 	owner.Stop()
 	opts.SystemDir = t.TempDir()
+	opts.StageDir = root
 	second, err := New(opts)
 	if err != nil {
 		t.Fatal(err)

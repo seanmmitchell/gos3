@@ -100,10 +100,10 @@ func removeStageFiles(dir string) error {
 	return os.Remove(dir)
 }
 
-// A custom stage directory may be shared inadvertently by servers with
+// A stage directory may be shared inadvertently by servers with
 // separate system directories. Hold its lock through the last active job.
-func (s *Service) lockCustomRoot(root string) error {
-	if !s.customStage || s.stageLease != nil {
+func (s *Service) lockPersistentRoot(root string) error {
+	if s.tempStage || s.stageLease != nil {
 		return nil
 	}
 	f, err := filelock.Open(filepath.Join(root, ".gos3-stage.lock"))
