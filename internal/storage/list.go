@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"strings"
 )
 
@@ -131,11 +132,12 @@ func maxKeys(n int) int {
 //
 // Keys and common prefixes strictly greater than p.After are returned; if
 // p.After is itself a common prefix of this listing, everything under it is
-// skipped too. IsTruncated is true only when at least one more key or common
-// prefix exists; NextAfter is set only then (to the last key or common
-// prefix returned).
+// skipped too. A remote page budget may truncate before the next visible
+// entry. In that case NextAfter can be the last scanned key, even on an
+// empty page. Otherwise truncation requires another visible entry.
 func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (ListResult, error) {
 	limit := maxKeys(p.MaxKeys)
+	ctx, budget := beginListing(ctx, limit)
 	var res ListResult
 	after, lastCP := startMarker(p.After, p.Prefix, p.Delimiter)
 	count := 0
@@ -165,6 +167,17 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 			return nil
 		})
 		if err != nil {
+			if errors.Is(err, errPageLimit) {
+				marker := res.NextAfter
+				if budget.key > marker && (lastCP == "" || !strings.HasPrefix(budget.key, lastCP)) {
+					marker = budget.key
+				}
+				if marker > p.After {
+					res.IsTruncated = true
+					res.NextAfter = marker
+					return res, nil
+				}
+			}
 			return ListResult{}, err
 		}
 		if !restart || res.IsTruncated {
@@ -193,6 +206,7 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 // Both are "" when not truncated.
 func ListObjectVersions(ctx context.Context, b Backend, bucket string, p VersionListParams) (VersionListResult, error) {
 	limit := maxKeys(p.MaxKeys)
+	ctx, budget := beginListing(ctx, limit)
 	var res VersionListResult
 	keyMarker, vidMarker := p.KeyMarker, p.VersionIDMarker
 	if keyMarker == "" {
@@ -227,6 +241,17 @@ func ListObjectVersions(ctx context.Context, b Backend, bucket string, p Version
 			return nil
 		})
 		if err != nil {
+			if errors.Is(err, errPageLimit) {
+				key, vid := res.NextKeyMarker, res.NextVersionIDMarker
+				if budget.key > key && (lastCP == "" || !strings.HasPrefix(budget.key, lastCP)) {
+					key, vid = budget.key, budget.version
+				}
+				if key > p.KeyMarker || (key != "" && key == p.KeyMarker && p.VersionIDMarker != "" && vid != p.VersionIDMarker) {
+					res.IsTruncated = true
+					res.NextKeyMarker, res.NextVersionIDMarker = key, vid
+					return res, nil
+				}
+			}
 			return VersionListResult{}, err
 		}
 		if !restart || res.IsTruncated {

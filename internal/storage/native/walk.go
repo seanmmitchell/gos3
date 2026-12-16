@@ -100,8 +100,12 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 		return nil
 	}
 	in := s3client.ListInput{Prefix: prefix[:validPrefixLen(prefix)], StartAfter: startAfter(after), MaxKeys: s.pageSize()}
+	var scanned string
 	for {
 		var page s3client.ListOutput
+		if err := storage.BeforeListPage(ctx, scanned, ""); err != nil {
+			return err
+		}
 		fetched := time.Now()
 		err := s.call(ctx, t, func(c *s3client.Client) error {
 			var err error
@@ -138,6 +142,9 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if n := len(page.Objects); n > 0 {
+			scanned = startAfter(page.Objects[n-1].Key)
 		}
 		in.ContinuationToken = page.NextContinuationToken
 	}
@@ -208,6 +215,9 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 	err := func() error {
 		for {
 			var page s3client.VersionListOutput
+			if err := storage.BeforeListPage(ctx, startAfter(in.KeyMarker), in.VersionIDMarker); err != nil {
+				return err
+			}
 			fetched = time.Now()
 			err := s.call(ctx, t, func(c *s3client.Client) error {
 				var err error
@@ -284,6 +294,9 @@ func (s *Store) rescanKey(ctx context.Context, t *target, key string, deliver fu
 	in := s3client.VersionListInput{Prefix: key, MaxKeys: s.pageSize()}
 	for {
 		var page s3client.VersionListOutput
+		if err := storage.BeforeListPage(ctx, startAfter(in.KeyMarker), in.VersionIDMarker); err != nil {
+			return err
+		}
 		err := s.call(ctx, t, func(c *s3client.Client) error {
 			var err error
 			page, err = c.ListObjectVersions(ctx, t.b.Remote, in)
