@@ -37,7 +37,7 @@ async function setup(context: BrowserContext, options: { readonly?: boolean, gen
       }
       return json(settings)
     }
-    if (path.endsWith('/info')) return json({ ...info, backend: 'fs', dataPath: '/data', goVersion: 'go1.26.10', os: 'linux', arch: 'amd64', numCPU: 4, uptimeSeconds: 3600 })
+    if (path.endsWith('/info')) return json({ ...info, backend: 'fs', dataPath: '/data', goVersion: 'go1.27.5', os: 'linux', arch: 'amd64', numCPU: 4, uptimeSeconds: 3600 })
     if (path === '/') return route.fulfill({ status: 200, headers: { ...headers, 'content-type': 'application/xml' }, body: '<ListAllMyBucketsResult><Buckets/></ListAllMyBucketsResult>' })
     return json({ error: { code: 'NotFound', message: 'Not available' } }, 404)
   })

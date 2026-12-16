@@ -149,7 +149,7 @@ async function mockGos3(page: Page): Promise<MockState> {
       }
       const p = path.slice(ADMIN.length)
       if (p === '/whoami') return json(200, { user: '', accessKey: 'ROOTKEY', isRoot: true, policies: [], capabilities: ALL_CAPS, server: INFO })
-      if (p === '/info') return json(200, { ...INFO, backend: 'fs', dataPath: '/data', goVersion: 'go1.25.0', os: 'linux', arch: 'amd64', numCPU: 8, uptimeSeconds: 3600 })
+      if (p === '/info') return json(200, { ...INFO, backend: 'fs', dataPath: '/data', goVersion: 'go1.27.5', os: 'linux', arch: 'amd64', numCPU: 8, uptimeSeconds: 3600 })
       if (p === '/stats') return json(200, stats())
       if (p === '/config' && method === 'GET') return json(200, st.settings)
       if (p === '/config' && method === 'PUT') {

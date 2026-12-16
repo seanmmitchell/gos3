@@ -79,7 +79,7 @@ func Get() Info {
 func Short() string { return Get().Version }
 
 // String returns a one-line human readable description, e.g.
-// "gos3 v0.1.0 (commit abc1234, built 2026-10-10T12:00:00Z, go1.25.0 linux/amd64)".
+// "gos3 v0.1.0 (commit abc1234, built 2026-10-10T12:00:00Z, go1.27.5 linux/amd64)".
 func String() string {
 	i := Get()
 	s := "gos3 " + i.Version + " ("
