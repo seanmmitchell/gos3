@@ -145,10 +145,16 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 		restart := false
 		err := b.WalkObjects(ctx, bucket, p.Prefix, after, func(o ObjectInfo) error {
 			if lastCP != "" && strings.HasPrefix(o.Key, lastCP) {
-				// Streaming walks may see more keys in an emitted prefix.
+				// Skip within a page. Seek past a prefix spanning pages.
+				if stream.prefixPage > 0 && stream.pages > stream.prefixPage {
+					after = lastCP + skipSuffix
+					stream.prefixPage = 0
+					restart = true
+					return ErrStopWalk
+				}
 				return nil
 			}
-			if count == limit {
+			if count == limit || (count > 0 && stream.pages > 32) {
 				res.IsTruncated = true
 				return ErrStopWalk
 			}
@@ -158,7 +164,7 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 				res.NextAfter = cp
 				lastCP = cp
 				if stream.pages > 0 {
-					stream.emitted = true
+					stream.prefixPage = stream.pages
 					return nil
 				}
 				after = cp + skipSuffix
@@ -171,9 +177,6 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 		})
 		if err != nil {
 			return ListResult{}, err
-		}
-		if stream.stopped {
-			res.IsTruncated = true
 		}
 		if !restart || res.IsTruncated {
 			break
@@ -216,9 +219,15 @@ func ListObjectVersions(ctx context.Context, b Backend, bucket string, p Version
 		restart := false
 		err := b.WalkVersions(ctx, bucket, p.Prefix, keyMarker, vidMarker, func(v ObjectInfo) error {
 			if lastCP != "" && strings.HasPrefix(v.Key, lastCP) {
+				if stream.prefixPage > 0 && stream.pages > stream.prefixPage {
+					keyMarker, vidMarker = lastCP+skipSuffix, ""
+					stream.prefixPage = 0
+					restart = true
+					return ErrStopWalk
+				}
 				return nil
 			}
-			if count == limit {
+			if count == limit || (count > 0 && stream.pages > 32) {
 				res.IsTruncated = true
 				return ErrStopWalk
 			}
@@ -228,7 +237,7 @@ func ListObjectVersions(ctx context.Context, b Backend, bucket string, p Version
 				res.NextKeyMarker, res.NextVersionIDMarker = cp, ""
 				lastCP = cp
 				if stream.pages > 0 {
-					stream.emitted = true
+					stream.prefixPage = stream.pages
 					return nil
 				}
 				keyMarker, vidMarker = cp+skipSuffix, ""
@@ -241,9 +250,6 @@ func ListObjectVersions(ctx context.Context, b Backend, bucket string, p Version
 		})
 		if err != nil {
 			return VersionListResult{}, err
-		}
-		if stream.stopped {
-			res.IsTruncated = true
 		}
 		if !restart || res.IsTruncated {
 			break

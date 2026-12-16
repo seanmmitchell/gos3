@@ -101,9 +101,7 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 	}
 	in := s3client.ListInput{Prefix: prefix[:validPrefixLen(prefix)], StartAfter: startAfter(after), MaxKeys: s.pageSize()}
 	for {
-		if !storage.NextDelimiterPage(ctx) {
-			return nil
-		}
+		storage.NextDelimiterPage(ctx)
 		var page s3client.ListOutput
 		fetched := time.Now()
 		err := s.call(ctx, t, func(c *s3client.Client) error {
@@ -210,9 +208,7 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 	checkMarker := vidMarker != "" && strings.HasPrefix(keyMarker, prefix)
 	err := func() error {
 		for {
-			if !storage.NextDelimiterPage(ctx) {
-				return nil
-			}
+			storage.NextDelimiterPage(ctx)
 			var page s3client.VersionListOutput
 			fetched = time.Now()
 			err := s.call(ctx, t, func(c *s3client.Client) error {

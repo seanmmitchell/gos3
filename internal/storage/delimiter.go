@@ -7,9 +7,8 @@ import "context"
 // serial listing, including calls forwarded through the router.
 type delimiterKey struct{}
 type delimiterWalk struct {
-	pages   int
-	emitted bool
-	stopped bool
+	pages      int
+	prefixPage int
 }
 
 func withDelimiterWalk(ctx context.Context, delimiter string) (context.Context, *delimiterWalk) {
@@ -21,17 +20,10 @@ func withDelimiterWalk(ctx context.Context, delimiter string) (context.Context, 
 }
 
 // NextDelimiterPage lets a remote walk opt into streaming common prefixes.
-// Once a result can be resumed, yield after at most 32 remote pages.
-// Walks outside a delimiter listing remain exhaustive.
-func NextDelimiterPage(ctx context.Context) bool {
-	d, _ := ctx.Value(delimiterKey{}).(*delimiterWalk)
-	if d == nil {
-		return true
+// At a page boundary the listing can seek past a dense prefix, or use
+// the next distinct result as lookahead for the 32-page soft limit.
+func NextDelimiterPage(ctx context.Context) {
+	if d, _ := ctx.Value(delimiterKey{}).(*delimiterWalk); d != nil {
+		d.pages++
 	}
-	if d.emitted && d.pages >= 32 {
-		d.stopped = true
-		return false
-	}
-	d.pages++
-	return true
 }
