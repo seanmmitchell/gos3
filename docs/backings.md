@@ -726,14 +726,15 @@ mark the backing unhealthy:
 
 - a native bucket whose remote bucket was deleted, is forbidden to the
   credentials (`403` on the bucket), lives in another region than
-  recorded, or keeps throttling;
+  recorded, or keeps throttling (including object requests returning
+  `503` without an error code, as can happen with HEAD);
 - a wrapped bucket whose container is not loaded yet or cannot be used (in
   use by another server, a wrong encryption key, its bucket deleted or
   forbidden).
 
 Such a bucket answers `503 ServiceUnavailable`; the backing's other buckets
 are served, and a replicated bucket reads from another copy. Transport
-errors and `5xx` answers of the service count against the whole backing.
+errors and other `5xx` answers of the service count against the whole backing.
 An object-level refusal of the remote (`403` on an object, for example
 object lock) answers `403 AccessDenied`, and any other refusal
 `500 InternalError` naming at most the remote's error code; the full

@@ -19,7 +19,7 @@ import (
 //	NoSuchUpload                                     ErrUploadNotFound
 //	NoSuchBucket, bucket-level 403, a wrong region   ErrBucketUnavailable
 //	  after one retry in the right region, SlowDown
-//	  after the client's retries
+//	  after retries, object 503 without an error code
 //	object-level 403, any 403 while attaching        ErrRemoteDenied
 //	NoSuchVersion / NoSuchKey / 404                  ErrVersionNotFound / ErrObjectNotFound
 //	412, 409 ConditionalRequestConflict              ErrPreconditionFailed
@@ -82,6 +82,10 @@ func (s *Store) remoteErr(op string, t *target, key string, kind opKind, err err
 		return fmt.Errorf("%s: remote bucket %q is in another region than %q: %w: %w", pre, t.b.Remote, t.region, storage.ErrBucketUnavailable, err)
 	}
 	switch {
+	case kind == objectOp && key != "" && st == http.StatusServiceUnavailable && code == "":
+		// HEAD cannot carry a SlowDown XML body. A single hot prefix
+		// should not disqualify other buckets on this backing.
+		return fmt.Errorf("%s: %w: %w", pre, storage.ErrBucketUnavailable, err)
 	case code == "SlowDown":
 		return fmt.Errorf("%s: remote bucket %q keeps throttling: %w: %w", pre, t.b.Remote, storage.ErrBucketUnavailable, err)
 	case s3client.IsNotImplemented(err):

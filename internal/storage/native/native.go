@@ -188,6 +188,6 @@ type StateStore interface {
 //
 // Remote failures map to storage errors as documented in errors.go:
 // failures of one remote bucket (NoSuchBucket, bucket-level 403, wrong
-// region) wrap storage.ErrBucketUnavailable, never just
+// region, object 503 without an error code) wrap storage.ErrBucketUnavailable, never just
 // storage.ErrBackingUnavailable, which is kept for transport failures and
-// 5xx answers.
+// other 5xx answers.

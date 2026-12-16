@@ -656,12 +656,16 @@ func TestErrorClasses(t *testing.T) {
 	h.mk("b", storage.CreateBucketOptions{})
 	h.mustPut("b", "k", []byte("x"), storage.ObjectMeta{})
 
-	// 503: the backing is unavailable, not just the bucket.
+	// A bodyless HEAD 503 may be a per-prefix throttle.
 	fail := func(*http.Request) int { return http.StatusServiceUnavailable }
 	h.remote.Fail.Store(&fail)
 	_, err := h.GetObjectInfo(ctx, "b", "k", "")
+	if !errors.Is(err, storage.ErrBucketUnavailable) {
+		t.Errorf("HEAD with a bodyless 503: %v", err)
+	}
+	err = h.WalkObjects(ctx, "b", "", "", func(storage.ObjectInfo) error { return nil })
 	if !errors.Is(err, storage.ErrBackingUnavailable) || errors.Is(err, storage.ErrBucketUnavailable) {
-		t.Errorf("GetObjectInfo with a failing remote: %v", err)
+		t.Errorf("LIST with a failing remote: %v", err)
 	}
 	// A 403 on the bucket makes the bucket unavailable; on an object it
 	// is that object's.
