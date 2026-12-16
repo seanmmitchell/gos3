@@ -43,6 +43,7 @@ import (
 
 // resticUsage is the help of `gos3 restic`.
 const resticUsage = `Usage:
+  gos3 restic migrate-password --bucket NAME --backing NAME [--bucket-id ID] [OFFLINE SOURCE]
   gos3 restic env     --bucket NAME [--snapshots] [--shell bash|powershell|json] [SOURCE]
   gos3 restic exec    --bucket NAME [--snapshots] [SOURCE] -- RESTIC-ARGUMENTS...
   gos3 restic objects --bucket NAME [--key KEY | --prefix PREFIX] [--json] [SOURCE]
@@ -213,6 +214,8 @@ func cmdRestic(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		sub, args = args[0], args[1:]
 	}
 	switch sub {
+	case "migrate-password":
+		return cmdResticMigrate(ctx, args, stderr)
 	case "env":
 		return cmdResticEnv(ctx, args, stdout, stderr)
 	case "exec":
@@ -262,6 +265,9 @@ func cmdResticEnv(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	repo, err := f.resolve(ctx, stderr)
 	if err != nil {
 		return err
+	}
+	if repo.loc.LegacyBucketPassword {
+		return fmt.Errorf("legacy bucket password, run gos3 restic migrate-password offline before using this command")
 	}
 	return writeResticEnv(stdout, *shell, repo)
 }
@@ -432,6 +438,9 @@ func cmdResticExec(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
+	if repo.loc.LegacyBucketPassword {
+		return fmt.Errorf("legacy bucket password, run gos3 restic migrate-password offline before using this command")
+	}
 	cmd, err := (&restic.Runtime{}).Command(ctx, repo.loc, rargs...)
 	if err != nil {
 		return err
@@ -519,6 +528,9 @@ func cmdResticObjects(ctx context.Context, args []string, stdout, stderr io.Writ
 	if err != nil {
 		return err
 	}
+	if repo.loc.LegacyBucketPassword {
+		return fmt.Errorf("legacy bucket password, run gos3 restic migrate-password offline before using this command")
+	}
 	versions, err := archivedVersions(ctx, repo, *key)
 	if err != nil {
 		return err
@@ -589,6 +601,9 @@ func cmdResticRecover(ctx context.Context, args []string, stdout, stderr io.Writ
 	repo, err := f.resolve(ctx, stderr)
 	if err != nil {
 		return err
+	}
+	if repo.loc.LegacyBucketPassword {
+		return fmt.Errorf("legacy bucket password, run gos3 restic migrate-password offline before using this command")
 	}
 	versions, err := archivedVersions(ctx, repo, *key)
 	if err != nil {

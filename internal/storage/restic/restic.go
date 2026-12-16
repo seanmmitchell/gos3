@@ -50,7 +50,11 @@ type Location struct {
 	// Repository is restic's --repo: a local directory, or for example
 	// "s3:https://host/bucket/path" (see S3Repository).
 	Repository string
-	// Password is the repository password (see PasswordFromKey).
+	// KDF is the bucket password version. LegacyBucketPassword guards
+	// exports while still permitting access to an unmigrated archive.
+	KDF                  int
+	LegacyBucketPassword bool
+	// Password is the repository password.
 	Password string
 	// Env holds extra "NAME=value" environment entries for restic, such as
 	// the AWS_* credentials of an s3 repository. Restic never inherits
@@ -88,6 +92,7 @@ func (l Location) secrets() []string {
 // bucket's metadata (and after the bucket is deleted), so that the archive
 // stays recoverable. Backends may store more (fs stores the password too).
 type Record struct {
+	KDF int `json:"kdf,omitempty"`
 	// Initialized is set once the repository is known to exist; from then
 	// on a missing repository is an error instead of being created anew.
 	Initialized bool `json:"initialized,omitempty"`
@@ -111,8 +116,8 @@ type RecoveryStore interface {
 	Store(ctx context.Context, id string, rec Record) error
 }
 
-// PasswordFromKey derives the password of a bucket's repository from the
-// bucket's master key: its lower-case hex encoding.
+// PasswordFromKey retains the legacy encoding for existing repositories
+// and for auxiliary repositories with independent keys.
 func PasswordFromKey(master []byte) string { return hex.EncodeToString(master) }
 
 // SnapshotIDSize is the length of a snapshot ID in hex.

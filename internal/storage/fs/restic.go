@@ -21,8 +21,8 @@ import (
 // recovery records:
 //
 //   - the repository of a bucket is the local directory
-//     restic/<bucket-id> below the system directory, its password the hex
-//     of the bucket's master key (restic.PasswordFromKey), and restic's
+//     restic/<bucket-id> below the system directory, its password derived
+//     according to the recovery record, and restic's
 //     cache is restic-cache/, shared by all of the backing's repositories;
 //   - the recovery record keys/<bucket-id>.restic.json (resticRepository)
 //     keeps the repository, its password and the bucket's name after the
@@ -33,6 +33,7 @@ import (
 // keys/<bucket-id>.restic.json: restic.Record plus the repository's
 // password, so that the archive stays recoverable without gos3.
 type resticRepository struct {
+	KDF         int    `json:"kdf,omitempty"`
 	Initialized bool   `json:"initialized,omitempty"`
 	Repository  string `json:"repository"`
 	Password    string `json:"password"`
@@ -42,7 +43,7 @@ type resticRepository struct {
 
 // record returns the restic.Record r holds.
 func (r resticRepository) record() restic.Record {
-	return restic.Record{Initialized: r.Initialized, Repository: r.Repository, Bucket: r.Bucket}
+	return restic.Record{KDF: r.KDF, Initialized: r.Initialized, Repository: r.Repository, Bucket: r.Bucket}
 }
 
 // resticCacheDir (below the system directory) is restic's persistent cache
@@ -95,14 +96,11 @@ func (b *Backend) resticLocation(id string) (restic.Location, error) {
 	if err != nil {
 		return restic.Location{}, err
 	}
-	if _, _, err := readRecovery(b.recoveryPath(id)); err != nil {
+	rec, _, err := readRecovery(b.recoveryPath(id))
+	if err != nil {
 		return restic.Location{}, err
 	}
-	return restic.Location{
-		Repository: b.resticRepository(id),
-		Password:   restic.PasswordFromKey(key),
-		CacheDir:   filepath.Join(b.sysDir, resticCacheDir),
-	}, nil
+	return restic.BucketLocation(restic.Location{Repository: b.resticRepository(id), CacheDir: filepath.Join(b.sysDir, resticCacheDir)}, key, id, rec.record())
 }
 
 // --- recovery records ---
@@ -153,16 +151,21 @@ func (s resticRecords) Store(_ context.Context, id string, rec restic.Record) er
 	if err != nil {
 		return err
 	}
-	return writeRecovery(s.b.recoveryPath(id), rec, key)
+	pw, err := restic.BucketPassword(key, id, rec.KDF)
+	if err != nil {
+		return err
+	}
+	return writeRecovery(s.b.recoveryPath(id), rec, pw)
 }
 
 // writeRecovery writes the recovery record at path: rec plus the password
-// derived from key. An unchanged record is not rewritten.
-func writeRecovery(path string, rec restic.Record, key []byte) error {
+// derived from the repository key. An unchanged record is not rewritten.
+func writeRecovery(path string, rec restic.Record, password string) error {
 	raw, err := json.Marshal(resticRepository{
 		Initialized: rec.Initialized,
 		Repository:  rec.Repository,
-		Password:    restic.PasswordFromKey(key),
+		KDF:         rec.KDF,
+		Password:    password,
 		Bucket:      rec.Bucket,
 	})
 	if err != nil {

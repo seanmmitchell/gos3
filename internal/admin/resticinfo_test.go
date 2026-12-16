@@ -27,6 +27,7 @@ const (
 // resticHostBackend is a memory backend that keeps (fake) restic
 // repositories: one per bucket, existing unless missing is set.
 type resticHostBackend struct {
+	legacy bool
 	*memory.Backend
 	missing bool  // repositories are not created yet
 	err     error // ResticRepository fails with err
@@ -52,10 +53,11 @@ func (b *resticHostBackend) ResticRepository(ctx context.Context, bucket string,
 		Options:        []string{"s3.bucket-lookup=path"},
 	}
 	loc := restic.Location{
-		Repository: "s3:https://s3.example.com/home/restic/bid-" + bucket,
-		Password:   testResticPassword,
-		Env:        []string{"AWS_ACCESS_KEY_ID=AKIDEXAMPLE", "AWS_SECRET_ACCESS_KEY=" + testResticSecret},
-		Options:    []string{"s3.bucket-lookup=path"},
+		LegacyBucketPassword: b.legacy,
+		Repository:           "s3:https://s3.example.com/home/restic/bid-" + bucket,
+		Password:             testResticPassword,
+		Env:                  []string{"AWS_ACCESS_KEY_ID=AKIDEXAMPLE", "AWS_SECRET_ACCESS_KEY=" + testResticSecret},
+		Options:              []string{"s3.bucket-lookup=path"},
 	}
 	return info, loc, nil
 }
@@ -286,5 +288,24 @@ func TestNoResticRepository(t *testing.T) {
 		if got := noResticRepository(err); got != want {
 			t.Errorf("noResticRepository(%v) = %v", err, got)
 		}
+	}
+}
+
+func TestLegacyResticCredentials(t *testing.T) {
+	snaps := newFakeSnapshots()
+	snaps.legacy = true
+	snaps.setConfig("photos", `{"enabled":true,"target":{"kind":"bucket"}}`)
+	e, host, logs := newResticEnv(t, func(d *Deps) { d.Snapshots = snaps })
+	host.legacy = true
+	for _, purpose := range []string{"archive", "snapshots"} {
+		r := e.root("POST", "/buckets/photos/restic/credentials", map[string]any{"purpose": purpose})
+		if msg := r.expectError(t, 400, codeInvalidRequest); !strings.Contains(msg, "migrate-password") {
+			t.Fatal(msg)
+		}
+		assertNoSecrets(t, purpose, r.body)
+	}
+	assertNoSecrets(t, "log", []byte(logs.String()))
+	if strings.Contains(logs.String(), "credentials disclosed") {
+		t.Fatal("logged disclosure on refusal")
 	}
 }

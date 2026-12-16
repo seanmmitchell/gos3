@@ -30,7 +30,7 @@ import (
 // be restored: a new key would make every encrypted object unreadable.
 //
 // Object data is encrypted with crypt.ObjectDataKey(master, data ID) and
-// restic repositories use restic.PasswordFromKey(master).
+// bucket archives derive a versioned password from the master key.
 //
 // The keys of aux restic repositories (restic_host.go) have the same form,
 // in keys/aux/<name>.key with the additional data
@@ -89,7 +89,7 @@ func keyObjectAAD(backingID, rel string) []byte {
 // the s3 backing (home or container) whose marker names backingID: data is
 // the content of its key object <prefix>keys/<bucket-id>.key and kek the
 // backing's encryption_key. The password of the bucket's restic repository
-// is restic.PasswordFromKey of the result. It is meant for offline tools
+// uses the recovery record's KDF and the result. It is meant for offline tools
 // (`gos3 restic env` with the server stopped); errors wrap
 // storage.ErrEncryptionUnavailable (and ErrWrongKEK for another KEK).
 func UnwrapBucketKey(data, kek []byte, backingID, bucketID string) ([]byte, error) {

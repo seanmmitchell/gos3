@@ -58,7 +58,7 @@ func TestResticHostBucket(t *testing.T) {
 		!strings.Contains(info.PasswordSource, "encryption_key") {
 		t.Fatalf("info = %+v", info)
 	}
-	if loc.Password != restic.PasswordFromKey(master) {
+	if expected, err := restic.BucketPassword(master, id, 1); err != nil || loc.Password != expected || loc.Password == restic.PasswordFromKey(master) {
 		t.Fatal("the location's password is not the bucket's")
 	}
 	for _, name := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"} {
@@ -229,7 +229,8 @@ func TestResticHostAux(t *testing.T) {
 			t.Fatalf("record %+v not initialized", rec)
 		}
 		k, err := ReadResticKey(ctx, v.client, storeBucket, testKEK, backingID, rec)
-		if err != nil || restic.PasswordFromKey(k) != want {
+		pw, kerr := restic.BucketPassword(k, rec.BucketID, rec.KDF)
+		if err != nil || kerr != nil || pw != want {
 			t.Fatalf("ReadResticKey(%+v) = %v", rec, err)
 		}
 	}

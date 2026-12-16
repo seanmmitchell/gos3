@@ -39,7 +39,7 @@ func (rt *Runtime) PrepareWith(ctx context.Context, id, bucket string, loc Locat
 	}
 	// Retain recovery information independently of the bucket's metadata:
 	// deleting a bucket must not make its retained archive unrecoverable.
-	rec := Record{Initialized: saved.Initialized || st.prepared, Repository: loc.Repository, Bucket: saved.Bucket}
+	rec := Record{KDF: loc.KDF, Initialized: saved.Initialized || st.prepared, Repository: loc.Repository, Bucket: saved.Bucket}
 	if bucket != "" {
 		rec.Bucket = bucket
 	}

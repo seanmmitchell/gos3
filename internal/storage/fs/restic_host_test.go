@@ -2,8 +2,11 @@ package fs
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/seanmmitchell/gos3/internal/storage/crypt"
+	"io"
 	iofs "io/fs"
 	"os"
 	"path/filepath"
@@ -50,10 +53,10 @@ func TestResticHostBucket(t *testing.T) {
 	record := b.recoveryPath(id)
 	if info.BucketID != id || info.Repository != b.resticRepository(id) || loc.Repository != info.Repository ||
 		!info.Initialized || info.RecordLocation != record ||
-		info.PasswordSource != "field password of "+record+" (hex of "+filepath.Join(b.sysDir, "keys", id)+")" {
+		info.PasswordSource != "field password of "+record+" (kdf 1)" {
 		t.Fatalf("info = %+v", info)
 	}
-	if loc.Password != restic.PasswordFromKey(key) {
+	if expected, err := restic.BucketPassword(key, id, 1); err != nil || loc.Password != expected || loc.Password == restic.PasswordFromKey(key) {
 		t.Fatal("the location's password is not the bucket's")
 	}
 	raw, _ := json.Marshal(info)
@@ -165,5 +168,57 @@ func TestResticHostAux(t *testing.T) {
 	}
 	if _, err := os.Stat(keyPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a key was regenerated: %v", err)
+	}
+}
+
+func TestResticPasswordSeparatedFromAES(t *testing.T) {
+	installFakeRestic(t, "host")
+	b := openTest(t, "")
+	mkBucket(t, b, "mix", storage.VersioningEnabled)
+	w, err := b.NewObjectWriterWith(ctx, "mix", "obj", storage.WriteOptions{Encryption: storage.EncryptionAES256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := bytes.Repeat([]byte("synthetic test fixture"), 500)
+	if _, err := w.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	info, err := w.Commit(ctx, storage.ObjectMeta{SSE: "AES256"}, storage.CommitOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, bid, did, err := b.lookupObject(ctx, "mix", "obj", info.VersionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, loc, err := b.ResticRepository(ctx, "mix", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	master, err := b.bucketKey(bid, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := hex.DecodeString(loc.Password)
+	if err != nil || len(decoded) != 32 || bytes.Equal(decoded, master) {
+		t.Fatal("bucket password not separated")
+	}
+	read := func(key []byte) ([]byte, error) {
+		f, err := os.Open(b.dataPath(bid, did))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		r, err := decryptFile(f, crypt.ObjectDataKey(key, did), info.Size, f.Close)
+		if err != nil {
+			return nil, err
+		}
+		return io.ReadAll(r)
+	}
+	if got, err := read(master); err != nil || !bytes.Equal(got, data) {
+		t.Fatal("control failed", err)
+	}
+	if got, err := read(decoded); err == nil || len(got) != 0 {
+		t.Fatal("password decrypted AES data")
 	}
 }

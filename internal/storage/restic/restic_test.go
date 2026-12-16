@@ -93,6 +93,15 @@ func TestValidSnapshot(t *testing.T) {
 }
 
 func TestPasswordFromKey(t *testing.T) {
+	master := make([]byte, 32)
+	a, err := BucketPassword(master, "one", BucketKDF)
+	b, err2 := BucketPassword(master, "two", BucketKDF)
+	if err != nil || err2 != nil || len(a) != 64 || a == b || a == PasswordFromKey(master) {
+		t.Fatal("invalid domain separation")
+	}
+	if _, err := BucketPassword(master, "one", 2); err == nil {
+		t.Fatal("accepted unknown version")
+	}
 	if got := PasswordFromKey([]byte{0, 0xab, 0x10}); got != "00ab10" {
 		t.Fatalf("password = %q", got)
 	}

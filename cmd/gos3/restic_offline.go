@@ -28,7 +28,7 @@ import (
 // Offline use of `gos3 restic` (the server stopped): the repository and its
 // password are read from the backings of the server's configuration
 // (configuration file, GOS3_* variables, backings.json in the system
-// directory), never written.
+// directory). Only migrate-password updates the recovery record and keys.
 //
 //   - fs backings: the bucket's ID comes from the metadata database
 //     <path>/.gos3/meta.db, opened read-only (it is locked while a server
@@ -37,7 +37,7 @@ import (
 //     record <path>/.gos3/keys/<id>.restic.json holds the password; the
 //     repository is <path>/.gos3/restic/<id>.
 //   - s3 backings: the recovery records keys/<id>.restic.json of a
-//     container name the bucket; the password is the hex of the bucket's
+//     container name the bucket; the password derives from the bucket's
 //     master key keys/<id>.key, unwrapped with the backing's encryption_key
 //     (s3store.ReadResticKey). A backing without a home keeps its registry
 //     in <path>/.gos3/s3/<backing>/state.db, which names the container of
@@ -71,6 +71,7 @@ type offlineBacking struct {
 
 // offlineSource finds repositories in the backings of a configuration.
 type offlineSource struct {
+	migrate  bool
 	backings []offlineBacking
 	sysDir   string // the server's system directory ("" when ephemeral)
 	bucketID string // --bucket-id
@@ -198,7 +199,7 @@ func (o *offlineSource) archiveOn(ctx context.Context, b offlineBacking, bucket 
 	)
 	switch b.backend {
 	case config.BackendFS:
-		loc, err = o.fsArchive(b, bucket)
+		loc, err = o.fsArchive(ctx, b, bucket)
 	case config.BackendS3:
 		loc, err = o.s3Archive(ctx, b, bucket)
 	default:
@@ -218,9 +219,11 @@ func fsSystemDir(path string) string { return filepath.Join(path, config.SystemD
 // fsRecord is a recovery record of an fs backing (keys/<id>.restic.json,
 // keys/aux/<name>.restic.json).
 type fsRecord struct {
-	Repository string `json:"repository"`
-	Password   string `json:"password"`
-	Bucket     string `json:"bucket"`
+	KDF         int    `json:"kdf,omitempty"`
+	Initialized bool   `json:"initialized,omitempty"`
+	Repository  string `json:"repository"`
+	Password    string `json:"password"`
+	Bucket      string `json:"bucket"`
 }
 
 // readFSRecord reads the recovery record at path (os.ErrNotExist when there
@@ -237,7 +240,7 @@ func readFSRecord(path string) (fsRecord, error) {
 	return rec, nil
 }
 
-// fsPassword returns the password of the record at recPath, or the hex of
+// fsPassword returns the password of the record at recPath, or derives it from
 // the key at keyPath when the record has none.
 func fsPassword(rec fsRecord, keyPath string) (string, error) {
 	if rec.Password != "" {
@@ -247,11 +250,11 @@ func fsPassword(rec fsRecord, keyPath string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("reading the repository's key: %w", err)
 	}
-	return restic.PasswordFromKey(key), nil
+	return restic.BucketPassword(key, filepath.Base(keyPath), rec.KDF)
 }
 
 // fsArchive finds bucket's archive on the fs backing b.
-func (o *offlineSource) fsArchive(b offlineBacking, bucket string) (restic.Location, error) {
+func (o *offlineSource) fsArchive(ctx context.Context, b offlineBacking, bucket string) (restic.Location, error) {
 	sys := fsSystemDir(b.path)
 	id := o.bucketID
 	if id == "" {
@@ -279,6 +282,12 @@ func (o *offlineSource) fsArchive(b offlineBacking, bucket string) (restic.Locat
 	if !validBucketID(id) {
 		return restic.Location{}, fmt.Errorf("backing %q: bucket %q has an unexpected ID %q", b.name, bucket, id)
 	}
+
+	// Case-insensitive file systems can open the same key under several
+	// spellings. Bind the KDF only to the canonical randomHex(8) ID.
+	if o.migrate && !regexp.MustCompile("^[0-9a-f]{16}$").MatchString(id) {
+		return restic.Location{}, errors.New("migration requires a canonical lowercase filesystem bucket ID")
+	}
 	recPath := filepath.Join(sys, "keys", id+".restic.json")
 	rec, err := readFSRecord(recPath)
 	switch {
@@ -292,11 +301,34 @@ func (o *offlineSource) fsArchive(b offlineBacking, bucket string) (restic.Locat
 	if strings.HasPrefix(rec.Repository, "s3:") {
 		return restic.Location{}, fmt.Errorf("the recovery record %s names the repository %s on S3 settings this build no longer has; use restic with that repository directly", recPath, rec.Repository)
 	}
-	pw, err := fsPassword(rec, filepath.Join(sys, "keys", id))
+	if rec.KDF != 0 && rec.KDF != restic.BucketKDF {
+		return restic.Location{}, fmt.Errorf("unknown bucket KDF %d", rec.KDF)
+	}
+	keyPath := filepath.Join(sys, "keys", id)
+	pw, err := fsPassword(rec, keyPath)
 	if err != nil {
 		return restic.Location{}, err
 	}
-	return restic.Location{Repository: filepath.Join(sys, "restic", id), Password: pw}, nil
+	loc := restic.Location{Repository: filepath.Join(sys, "restic", id), Password: pw, KDF: rec.KDF, LegacyBucketPassword: rec.KDF == 0}
+	if o.migrate {
+		if rec.Bucket != "" && rec.Bucket != bucket {
+			return restic.Location{}, errors.New("bucket name disagrees with recovery record")
+		}
+		key, err := os.ReadFile(keyPath)
+		if err != nil {
+			return restic.Location{}, err
+		}
+		err = (&restic.Runtime{}).MigrateBucketPassword(ctx, loc, key, id, func(next string) error {
+			rec.Password, rec.KDF = next, restic.BucketKDF
+			raw, err := json.Marshal(rec)
+			if err != nil {
+				return err
+			}
+			return config.WriteFileAtomic(recPath, raw, 0600)
+		})
+		return restic.Location{}, err
+	}
+	return loc, nil
 }
 
 // fsBucketID returns the ID of bucket in the metadata database of the fs
@@ -492,7 +524,29 @@ func (o *offlineSource) s3Archive(ctx context.Context, b offlineBacking, bucket 
 	if err != nil {
 		return restic.Location{}, fmt.Errorf("backing %q: reading the key of bucket %q: %w", b.name, bucket, err)
 	}
-	return s3Repository(c, m.ct, cl.Region(), "restic/"+m.rec.BucketID, restic.PasswordFromKey(key)), nil
+	id := m.rec.BucketID
+	pw, err := restic.BucketPassword(key, id, m.rec.KDF)
+	if err != nil {
+		return restic.Location{}, err
+	}
+	loc := s3Repository(c, m.ct, cl.Region(), "restic/"+id, pw)
+	loc.KDF, loc.LegacyBucketPassword = m.rec.KDF, m.rec.KDF == 0
+	if o.migrate {
+		if m.rec.Bucket != "" && m.rec.Bucket != bucket {
+			return restic.Location{}, errors.New("bucket name disagrees with recovery record")
+		}
+		err = (&restic.Runtime{}).MigrateBucketPassword(ctx, loc, key, id, func(string) error {
+			m.rec.KDF = restic.BucketKDF
+			raw, err := json.Marshal(m.rec.Record)
+			if err != nil {
+				return err
+			}
+			_, err = cl.PutObject(ctx, m.ct.bucket, m.rec.Object, bytes.NewReader(raw), int64(len(raw)), s3client.PutOptions{IfMatch: m.rec.ETag})
+			return err
+		})
+		return restic.Location{}, err
+	}
+	return loc, nil
 }
 
 // s3Containers returns the containers of the s3 backing b that may hold
@@ -683,4 +737,31 @@ func (o *offlineSource) auxRepository(ctx context.Context, b offlineBacking, nam
 		return restic.Location{}, fmt.Errorf("the home of s3 backing %q has no recovery record of the snapshot repository %q", b.name, name)
 	}
 	return restic.Location{}, fmt.Errorf("backing %q keeps no restic repositories", b.name)
+}
+
+// cmdResticMigrate requires an explicit offline backing. Never mutate a
+// candidate repository while searching across multiple backings.
+func cmdResticMigrate(ctx context.Context, args []string, stderr io.Writer) error {
+	fs := newFlagSet("restic migrate-password", "gos3 restic migrate-password --bucket NAME --backing NAME [--bucket-id ID] [OFFLINE SOURCE]", stderr)
+	f := addResticFlags(fs, false)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if err := f.check(fs); err != nil {
+		return err
+	}
+	if f.server != "" || f.backing == "" {
+		return errors.New("password migration requires a stopped server, an offline source and --backing")
+	}
+	src, err := f.openOffline(stderr)
+	if err != nil {
+		return err
+	}
+	b, err := src.backing(f.backing)
+	if err != nil {
+		return err
+	}
+	src.migrate = true
+	_, err = src.archiveOn(ctx, b, f.bucket)
+	return err
 }

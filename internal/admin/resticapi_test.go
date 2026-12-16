@@ -26,7 +26,8 @@ var (
 
 // fakeSnapshots is the SnapshotService of the admin tests.
 type fakeSnapshots struct {
-	repo restic.RepositoryInfo
+	legacy bool
+	repo   restic.RepositoryInfo
 	// resolvedOn, when set, is the backing Credentials reports it resolved
 	// the repository on, whatever the configuration says.
 	resolvedOn string
@@ -205,7 +206,7 @@ func (f *fakeSnapshots) Credentials(ctx context.Context, bucket string) (restic.
 		repo.Backing = f.resolvedOn
 	}
 	f.mu.Unlock()
-	return restic.Location{Repository: repo.Repository, Password: testResticPassword, Env: []string{"RESTIC_CACHE_DIR=/tmp/c"}}, repo, nil
+	return restic.Location{LegacyBucketPassword: f.legacy, Repository: repo.Repository, Password: testResticPassword, Env: []string{"RESTIC_CACHE_DIR=/tmp/c"}}, repo, nil
 }
 
 // isNull reports whether a decoded JSON value is absent or null.

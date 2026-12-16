@@ -269,6 +269,9 @@ func (a *api) getResticCredentials(rc *reqCtx) (int, any, error) {
 	if err := a.requireBackingCredentials(rc, loc, backing); err != nil {
 		return 0, nil, err
 	}
+	if loc.LegacyBucketPassword {
+		return 0, nil, badRequest("legacy bucket password cannot be exported, run gos3 restic migrate-password offline")
+	}
 	out := resticCredentials{
 		Backing:    backing,
 		Purpose:    req.Purpose,
