@@ -9,6 +9,8 @@ import { localDiscoveryEnabled } from '../../utils/discovery/local'
 import { runScan } from '../../utils/discovery/scan'
 import { planScan, ScanRequestError, type ScanPlan } from '../../utils/discovery/targets'
 
+const SCAN_TIMEOUT_MS = 5 * 60_000
+
 export default defineEventHandler(async (event) => {
   const foreign = rejectForeignRequest(event)
   if (foreign) return foreign
@@ -27,10 +29,21 @@ export default defineEventHandler(async (event) => {
       return errorResponse(event, 500, 'InternalError', 'The scan request could not be planned.')
     }
     setResponseHeader(event, 'cache-control', 'no-store')
+    const deadline = new AbortController()
+    const signal = AbortSignal.any([clientAbortSignal(event), deadline.signal])
+    const timer = setTimeout(() => deadline.abort(), SCAN_TIMEOUT_MS)
     try {
-      return await runScan(plan, { signal: clientAbortSignal(event) })
+      const stopped = new Promise<undefined>((resolve) => {
+        if (signal.aborted) resolve(undefined)
+        else signal.addEventListener('abort', () => resolve(undefined), { once: true })
+      })
+      const result = await Promise.race([runScan(plan, { signal }), stopped])
+      if (result && !signal.aborted) return result
+      return errorResponse(event, 504, 'RequestTimeout', 'The scan was interrupted or exceeded five minutes.')
     } catch {
       return errorResponse(event, 500, 'InternalError', 'The scan failed.')
+    } finally {
+      clearTimeout(timer)
     }
   } finally {
     release()
