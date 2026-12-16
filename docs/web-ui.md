@@ -778,7 +778,7 @@ Granting `admin:ProxyRequest` permits outbound HTTP(S) access to public and
 private addresses from the relay. It is not included in read/write or diagnostics
 policies. Discovery's DNS and dial-time metadata/invalid-address protections also
 apply to relays; redirects, cookies and nested relay requests are refused.
-Reverse proxies must preserve `X-Gos3-Proxy-Hop` because rewriting a URL can
+Reverse proxies must preserve `Gos3-Relay-Hop` because rewriting a URL can
 hide a relay destination from the first server.
 Uploads are authenticated and spooled to temporary disk before forwarding (up to
 5 GiB per request, eight concurrent relay requests). Temporary files are removed

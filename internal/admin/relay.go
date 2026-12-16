@@ -26,7 +26,9 @@ type relayRequest struct {
 
 const maxRelayBody int64 = 5 << 30
 const relayResultHeader = "X-Gos3-Proxy"
-const relayHopHeader = "X-Gos3-Proxy-Hop"
+
+// Keep this transport marker outside the signed X-Gos3-* namespace.
+const relayHopHeader = "Gos3-Relay-Hop"
 
 func (a *api) serveProxy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(relayResultHeader, "error")
@@ -273,7 +275,7 @@ func relayAttachmentDisposition(disposition string) string {
 
 func blockedRelayHeader(name string) bool {
 	switch name {
-	case "cookie", "cookie2", "set-cookie", "set-cookie2", "connection", "proxy-connection", "proxy-authorization", "proxy-authenticate", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade", "content-length", "forwarded", "origin", "referer", "location", "refresh":
+	case "gos3-relay-hop", "cookie", "cookie2", "set-cookie", "set-cookie2", "connection", "proxy-connection", "proxy-authorization", "proxy-authenticate", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade", "content-length", "forwarded", "origin", "referer", "location", "refresh":
 		return true
 	}
 	return strings.HasPrefix(name, "x-forwarded-") || strings.HasPrefix(name, "x-gos3-proxy")

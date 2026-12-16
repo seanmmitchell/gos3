@@ -942,7 +942,7 @@ CORS/policy headers are stripped; sandbox CSP prevents active content executing
 under the relay origin. PDF responses are served as attachments because browser
 PDF viewers do not reliably enforce the sandbox. Responses are not cached.
 Redirects and nested relays are refused. Each outgoing request carries
-`X-Gos3-Proxy-Hop: 1`. A receiving relay rejects this header before forwarding.
+`Gos3-Relay-Hop: 1`. A receiving relay rejects this header before forwarding.
 Preserve it through reverse proxies, especially when rewriting paths. A proxy
 that strips it can hide a rewritten relay endpoint. Object keys may contain
 the relay path. Discovery's DNS and dial-time address
