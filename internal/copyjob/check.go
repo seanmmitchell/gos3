@@ -359,6 +359,10 @@ func older(o, j jobs.Job) bool {
 	if o.ID == j.ID {
 		return false
 	}
+	// A failed writer can be resumed after a newer writer was accepted.
+	if j.LastError != "" || len(j.Checkpoint) > 0 {
+		return true
+	}
 	if c := o.CreatedAt.Compare(j.CreatedAt); c != 0 {
 		return c < 0
 	}

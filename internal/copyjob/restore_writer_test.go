@@ -40,6 +40,21 @@ func TestRestoreWriterReservations(t *testing.T) {
 			if err := CheckRestoreTarget(m, "dest", true, &j); err != nil {
 				t.Fatalf("self: %v", err)
 			}
+			earlier := j
+			earlier.ID = "!"
+			earlier.Checkpoint = nil
+			if err := CheckRestoreTarget(m, "dest", true, &earlier); err != nil {
+				t.Fatalf("first run: %v", err)
+			}
+			earlier.LastError = "failed"
+			if err := CheckRestoreTarget(m, "dest", true, &earlier); !errors.Is(err, jobs.ErrConflict) {
+				t.Fatalf("resuming failed restore: %v", err)
+			}
+			earlier.LastError = ""
+			earlier.Checkpoint = json.RawMessage("{}")
+			if err := CheckRestoreTarget(m, "dest", true, &earlier); !errors.Is(err, jobs.ErrConflict) {
+				t.Fatalf("resuming checkpoint: %v", err)
+			}
 			newer := j
 			newer.ID += "z"
 			if err := CheckRestoreTarget(m, "dest", true, &newer); !errors.Is(err, jobs.ErrConflict) {
