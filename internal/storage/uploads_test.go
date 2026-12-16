@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/seanmmitchell/gos3/internal/storage"
+	"github.com/seanmmitchell/gos3/internal/storage/fs"
 	"github.com/seanmmitchell/gos3/internal/storage/memory"
 )
 
@@ -53,8 +54,6 @@ func referenceUploads(all []storage.UploadInfo, p storage.UploadListParams) stor
 						pastMarker = u.UploadID == p.UploadIDMarker
 						continue
 					}
-				} else if u.UploadID <= p.UploadIDMarker {
-					continue
 				}
 			}
 		}
@@ -221,5 +220,55 @@ func TestListUploadsCostsAPage(t *testing.T) {
 	n, err := storage.CountMultipartUploads(ctx, c, "b")
 	if err != nil || n != 5000 {
 		t.Fatalf("CountMultipartUploads = %d, %v", n, err)
+	}
+}
+
+func TestDeletedUploadMarkerRestartsKey(t *testing.T) {
+	disk, err := fs.Open(t.TempDir(), fs.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string]storage.Backend{"fs": disk, "memory": memory.New()} {
+		t.Run(name, func(t *testing.T) {
+			defer b.Close()
+			ctx := t.Context()
+			if err := b.CreateBucket(ctx, "bucket", storage.CreateBucketOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			for range 6 {
+				if _, err := b.CreateMultipartUpload(ctx, "bucket", "key", storage.ObjectMeta{}, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			all, err := b.ListMultipartUploads(ctx, "bucket")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Remove the largest opaque ID to exercise the old lexical filter
+			// regardless of how the backend generated the IDs.
+			idx := 0
+			for i, u := range all {
+				if u.UploadID > all[idx].UploadID {
+					idx = i
+				}
+			}
+			marker := all[idx].UploadID
+			if err := b.AbortMultipartUpload(ctx, "bucket", "key", marker); err != nil {
+				t.Fatal(err)
+			}
+			p := storage.UploadListParams{KeyMarker: "key", UploadIDMarker: marker, MaxUploads: 2}
+			for i, u := range slices.Delete(all, idx, idx+1) {
+				if i%2 == 0 {
+					page, err := storage.ListUploads(ctx, b, "bucket", p)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if len(page.Uploads) != min(2, 5-i) || page.Uploads[0].UploadID != u.UploadID {
+						t.Fatalf("page %d: %s", i, summarize(page))
+					}
+					p.KeyMarker, p.UploadIDMarker = page.NextKeyMarker, page.NextUploadIDMarker
+				}
+			}
+		})
 	}
 }

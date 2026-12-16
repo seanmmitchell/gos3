@@ -44,7 +44,7 @@ gets `400 InvalidArgument`, whether it is signed or not.
 | ListObjects (v1) | ✅ | `prefix`, `delimiter`, `marker`, `max-keys` (≤ 1000), `encoding-type=url`. |
 | ListObjectsV2 | ✅ | Opaque continuation tokens, `start-after`, `fetch-owner`, `ChecksumAlgorithm` / `ChecksumType` per object. |
 | ListObjectVersions | ✅ | `key-marker` / `version-id-marker`; versions and delete markers interleaved in order. |
-| ListMultipartUploads | ✅ | `prefix`, `delimiter`, `key-marker`, `upload-id-marker`, `max-uploads`, `encoding-type`. |
+| ListMultipartUploads | ✅ | `prefix`, `delimiter`, `key-marker`, `upload-id-marker`, `max-uploads`, `encoding-type`. If the marker upload disappears, listing restarts at that key so remaining uploads are never skipped. Clients may see earlier uploads of that key again. |
 
 ### gos3 extension headers of CreateBucket
 

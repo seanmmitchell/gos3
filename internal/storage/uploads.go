@@ -71,8 +71,8 @@ type UploadListResult struct {
 //     each, counting as one entry toward MaxUploads;
 //   - KeyMarker alone starts after every upload of that key; with
 //     UploadIDMarker the uploads of KeyMarker following that upload are
-//     included too (those with a greater upload ID when the marker upload
-//     no longer exists); UploadIDMarker without KeyMarker is ignored; a
+//     included too. If the marker disappears, restart that key because
+//     opaque IDs cannot recover the initiation order. UploadIDMarker without KeyMarker is ignored; a
 //     KeyMarker equal to one of the listing's common prefixes skips
 //     everything under it;
 //   - IsTruncated is true only when at least one more entry exists.
@@ -84,7 +84,6 @@ func ListUploads(ctx context.Context, b Backend, bucket string, p UploadListPara
 	var (
 		pos    UploadPosition
 		lastCP string // uploads under this common prefix are skipped
-		skipID string // marker upload gone: skip KeyMarker uploads with IDs <= skipID
 	)
 	if p.KeyMarker != "" {
 		if km, skipped := startMarker(p.KeyMarker, p.Prefix, p.Delimiter); skipped != "" {
@@ -97,7 +96,7 @@ func ListUploads(ctx context.Context, b Backend, bucket string, p UploadListPara
 			case err == nil:
 				pos = PositionOf(u)
 			case errors.Is(err, ErrUploadNotFound):
-				pos, skipID = UploadPosition{Key: p.KeyMarker}, p.UploadIDMarker
+				pos = UploadPosition{Key: p.KeyMarker}
 			default:
 				return UploadListResult{}, err
 			}
@@ -108,9 +107,6 @@ func ListUploads(ctx context.Context, b Backend, bucket string, p UploadListPara
 		restart := false
 		err := WalkMultipartUploads(ctx, b, bucket, p.Prefix, pos, func(u UploadInfo) error {
 			if lastCP != "" && strings.HasPrefix(u.Key, lastCP) {
-				return nil
-			}
-			if skipID != "" && u.Key == p.KeyMarker && u.UploadID <= skipID {
 				return nil
 			}
 			if count == p.MaxUploads {
