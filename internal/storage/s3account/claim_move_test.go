@@ -2,11 +2,22 @@ package s3account
 
 import (
 	"context"
+	"github.com/seanmmitchell/gos3/internal/s3client"
 	"github.com/seanmmitchell/gos3/internal/s3client/s3clienttest"
 	"github.com/seanmmitchell/gos3/internal/storage"
 	"testing"
 	"time"
 )
+
+type observedSwitch struct {
+	NativeStore
+	before func()
+}
+
+func (w *observedSwitch) SetClient(c *s3client.Client, n int64) {
+	w.before()
+	w.NativeStore.(NativeClientSetter).SetClient(c, n)
+}
 
 func TestMoveAccountClaims(t *testing.T) {
 	r := s3clienttest.Start(t)
@@ -50,7 +61,19 @@ func TestMoveAccountClaims(t *testing.T) {
 	}
 	late, err := a.claim(Location{Bucket: "late"}, RoleNative, "late")
 	noErr(t, "late", err)
+	called := false
+	a.mu.Lock()
+	a.nat = &observedSwitch{a.nat, func() {
+		called = true
+		if len(registry.Holders(r.URL, "home")) != 1 || len(registry.Holders(next.Endpoint, "home")) != 1 {
+			t.Error("reservation lost while switching clients")
+		}
+	}}
+	a.mu.Unlock()
 	commit()
+	if !called {
+		t.Fatal("native client was not switched")
+	}
 	if len(registry.Holders(r.URL, "home")) != 0 || len(registry.Holders(next.Endpoint, "home")) != 1 || len(registry.Holders(next.Endpoint, "late")) != 1 {
 		t.Fatal("claims did not move")
 	}
