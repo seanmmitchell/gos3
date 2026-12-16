@@ -106,7 +106,7 @@ func (c *Client) ListObjectVersions(ctx context.Context, bucket string, in Versi
 		return VersionListOutput{}, err
 	}
 	var x listVersionsResult
-	if err := decodeXML("ListObjectVersions", resp, &x); err != nil {
+	if err := decodeList("ListObjectVersions", resp, &x, in.MaxKeys); err != nil {
 		return VersionListOutput{}, err
 	}
 	decode := urlDecoder("ListObjectVersions", x.EncodingType)
@@ -201,7 +201,7 @@ func (c *Client) ListMultipartUploads(ctx context.Context, bucket string, in Lis
 			Initiated string `xml:"Initiated"`
 		} `xml:"Upload"`
 	}
-	if err := decodeXML("ListMultipartUploads", resp, &x); err != nil {
+	if err := decodeList("ListMultipartUploads", resp, &x, in.MaxUploads); err != nil {
 		return ListUploadsOutput{}, err
 	}
 	decode := urlDecoder("ListMultipartUploads", x.EncodingType)
@@ -264,7 +264,7 @@ func (c *Client) ListParts(ctx context.Context, bucket, key, uploadID string, ma
 			LastModified string `xml:"LastModified"`
 		} `xml:"Part"`
 	}
-	if err := decodeXML("ListParts", resp, &x); err != nil {
+	if err := decodeList("ListParts", resp, &x, max); err != nil {
 		return ListPartsOutput{}, err
 	}
 	out := ListPartsOutput{IsTruncated: x.IsTruncated, NextPartNumberMarker: x.NextPartNumberMarker}
