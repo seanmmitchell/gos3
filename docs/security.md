@@ -256,6 +256,12 @@ match `aws`, `s3` and empty (wildcards allowed) and the resource part is only
 these also blocks listing buckets. Patterns that match only some buckets
 (`arn:aws:s3:::b*`, `arn:aws:s3:::?`) never cover service-level actions.
 
+The console's **Read-write bucket** and **Home folder per user** templates
+grant data access, deletion of versions, multipart operations and tag reads.
+Grant ACL changes, tag writes, retention and legal holds explicitly when
+needed. Revisit policies created from older templates to remove unwanted
+wildcards. Existing policies do not change automatically.
+
 The IAM state is kept in memory and rewritten on every change, so a
 delegated administrator cannot grow it without bound: there are at most
 5,000 users, 1,000 custom policies (built-in policies do not count, and

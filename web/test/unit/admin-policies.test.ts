@@ -333,6 +333,21 @@ describe('credential snippets from untrusted server responses (gap-1)', () => {
   })
 })
 
+it.each(['readwrite-bucket', 'prefix-per-user'] as const)('limits %s to data operations', (id) => {
+  const doc = JSON.parse(renderIamTemplate(id, { bucket: 'home' })) as { Statement: { Action: string[] }[] }
+  expect(doc.Statement.at(-1)?.Action).toEqual(['s3:GetObject', 's3:GetObjectVersion', 's3:GetObjectTagging', 's3:GetObjectVersionTagging', 's3:GetObjectAttributes', 's3:PutObject', 's3:DeleteObject', 's3:DeleteObjectVersion', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'])
+})
+
+it.each(['readwrite-bucket', 'prefix-per-user'] as const)('keeps %s additional permissions independent', (id) => {
+  const actions = (extra: Record<string, boolean>) => {
+    const doc = JSON.parse(renderIamTemplate(id, { bucket: 'home', ...extra })) as { Statement: { Action: string[] }[] }
+    return doc.Statement.at(-1)!.Action.slice(10)
+  }
+  expect(actions({ changeAcl: true })).toEqual(['s3:PutObjectAcl', 's3:PutObjectVersionAcl'])
+  expect(actions({ changeTags: true })).toEqual(['s3:PutObjectTagging', 's3:PutObjectVersionTagging', 's3:DeleteObjectTagging', 's3:DeleteObjectVersionTagging'])
+  expect(actions({ changeLock: true })).toEqual(['s3:PutObjectRetention', 's3:PutObjectLegalHold'])
+})
+
 describe('caller-chosen key pairs', () => {
   it('requires secrets of 16–128 printable characters (server rule)', () => {
     expect(validateSecretKey('a'.repeat(15))).toBe('Must be 16–128 characters')
