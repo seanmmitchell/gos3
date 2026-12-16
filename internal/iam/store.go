@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -36,6 +37,9 @@ var maxStateWriteSize = maxStateFileSize / 2
 
 // writeStateFile writes iam.json; tests replace it to slow writes down.
 var writeStateFile = writeFileAtomic
+
+// syncStateDir is replaceable to exercise post-rename failures.
+var syncStateDir = syncDir
 
 // stateFile is the on-disk schema of iam.json.
 type stateFile struct {
@@ -341,7 +345,12 @@ func writeFileAtomic(path string, data []byte) (err error) {
 	if err = os.Rename(tmp, path); err != nil {
 		return err
 	}
-	return syncDir(dir)
+	// Rename committed the change. Rolling memory back now would let the
+	// next write overwrite the new file with stale state.
+	if syncErr := syncStateDir(dir); syncErr != nil {
+		slog.Warn("iam: state replaced but directory sync failed, durability uncertain", "dir", dir, "err", syncErr)
+	}
+	return nil
 }
 
 // syncDir fsyncs a directory so a rename in it is durable. Windows cannot
