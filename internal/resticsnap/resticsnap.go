@@ -58,6 +58,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/seanmmitchell/gos3/internal/copyjob"
 	"github.com/seanmmitchell/gos3/internal/jobs"
 	"github.com/seanmmitchell/gos3/internal/storage/multi"
 	"github.com/seanmmitchell/gos3/internal/storage/restic"
@@ -68,7 +69,7 @@ const (
 	// KindSnapshot takes a whole-bucket snapshot (spec {"bucket": "b"}).
 	KindSnapshot = "restic-snapshot"
 	// KindRestore restores a snapshot into a bucket (see Service.Restore).
-	KindRestore = "restic-restore"
+	KindRestore = copyjob.RestoreKind
 	// KindPrune prunes a bucket's snapshot repository (spec {"bucket": "b"}).
 	KindPrune = "restic-prune"
 )
