@@ -1,6 +1,7 @@
 package s3account
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/url"
@@ -167,10 +168,114 @@ func useOf(c Claim) string {
 
 // claim records a use of loc by the backing (on its service).
 func (b *Backend) claim(loc Location, role ClaimRole, gosBucket string) (func(), error) {
-	return b.opts.Claims.Claim(Claim{Backing: b.name, Endpoint: b.endpoint, Location: loc, Role: role, GosBucket: gosBucket})
+	b.claimMu.Lock()
+	defer b.claimMu.Unlock()
+	c := Claim{Backing: b.name, Endpoint: b.endpoint, Location: loc, Role: role, GosBucket: gosBucket}
+	release, err := b.opts.Claims.Claim(c)
+	if err != nil {
+		return nil, err
+	}
+	h := &heldClaim{claim: c, release: release}
+	if b.moving != nil {
+		c.Endpoint = b.moving.endpoint
+		h.next, err = b.opts.Claims.Claim(c)
+		if err != nil {
+			release()
+			return nil, err
+		}
+	}
+	if b.heldClaims == nil {
+		b.heldClaims = make(map[*heldClaim]struct{})
+	}
+	b.heldClaims[h] = struct{}{}
+	return func() {
+		b.claimMu.Lock()
+		defer b.claimMu.Unlock()
+		if _, ok := b.heldClaims[h]; !ok {
+			return
+		}
+		delete(b.heldClaims, h)
+		h.release()
+		if h.next != nil {
+			h.next()
+		}
+	}, nil
 }
 
 // holders returns the claims on a remote bucket of the backing's service.
 func (b *Backend) holders(bucket string) []Claim {
+	b.claimMu.Lock()
+	defer b.claimMu.Unlock()
 	return b.opts.Claims.Holders(b.endpoint, bucket)
+}
+
+// Release callbacks refer to a stable holder, even across multiple moves.
+type heldClaim struct {
+	claim         Claim
+	release, next func()
+}
+type claimMove struct {
+	endpoint string
+	stop     func() bool
+}
+
+func (b *Backend) cancelMoveLocked() {
+	for h := range b.heldClaims {
+		if h.next != nil {
+			h.next()
+			h.next = nil
+		}
+	}
+	b.moving = nil
+}
+
+// reserveEndpoint reserves both services until the plan publishes or
+// aborts. New claims made meanwhile participate in the same transaction.
+func (b *Backend) reserveEndpoint(ctx context.Context, endpoint string) (func() bool, error) {
+	b.claimMu.Lock()
+	defer b.claimMu.Unlock()
+	if b.moving != nil {
+		return nil, fmt.Errorf("%w: endpoint change in progress", ErrClaimed)
+	}
+	if serviceKey(endpoint) == serviceKey(b.endpoint) {
+		return func() bool {
+			b.claimMu.Lock()
+			defer b.claimMu.Unlock()
+			return serviceKey(b.endpoint) == serviceKey(endpoint)
+		}, nil
+	}
+	for h := range b.heldClaims {
+		c := h.claim
+		c.Endpoint = endpoint
+		var err error
+		h.next, err = b.opts.Claims.Claim(c)
+		if err != nil {
+			b.cancelMoveLocked()
+			return nil, err
+		}
+	}
+	move := &claimMove{endpoint: endpoint}
+	b.moving = move
+	move.stop = storage.OnPreparationEnd(ctx, func() {
+		b.claimMu.Lock()
+		defer b.claimMu.Unlock()
+		if b.moving == move {
+			b.cancelMoveLocked()
+		}
+	})
+	return func() bool {
+		b.claimMu.Lock()
+		defer b.claimMu.Unlock()
+		if b.moving != move || !move.stop() {
+			return false
+		}
+		for h := range b.heldClaims {
+			h.release()
+			h.release, h.next = h.next, nil
+			h.claim.Endpoint = endpoint
+		}
+		b.endpoint = endpoint
+		b.moving = nil
+		return true
+	}, nil
 }

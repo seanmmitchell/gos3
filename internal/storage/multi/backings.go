@@ -198,6 +198,8 @@ func (r *Router) ConfigureBackings(ctx context.Context, in BackingConfiguration)
 		return BackingConfiguration{}, err
 	}
 	defer p.close()
+	ctx, finish := storage.WithPreparation(ctx)
+	defer finish()
 	if err := r.prepareBackings(ctx, p); err != nil {
 		return BackingConfiguration{}, err
 	}

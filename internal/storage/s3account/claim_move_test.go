@@ -1,0 +1,70 @@
+package s3account
+
+import (
+	"context"
+	"github.com/seanmmitchell/gos3/internal/s3client/s3clienttest"
+	"github.com/seanmmitchell/gos3/internal/storage"
+	"testing"
+	"time"
+)
+
+func TestMoveAccountClaims(t *testing.T) {
+	r := s3clienttest.Start(t)
+	r.CreateBucket(t, "home")
+	registry := NewClaims()
+	a := openReady(t, homeOptions(t, r, registry, "home", "p/q/"))
+	next := testConn(t, r)
+	next.Endpoint = "https://second.example.test"
+	options := localOptions(t, r, registry, t.TempDir())
+	options.Name = "other"
+	options.Conn = next
+	b := openReady(t, options)
+	ctx := t.Context()
+	rel, err := registry.Claim(Claim{Backing: "other", Endpoint: next.Endpoint, Role: RoleNative, Location: Location{Bucket: "home"}})
+	noErr(t, "block", err)
+	_, err = a.PrepareConnection(ctx, next)
+	wantErr(t, "conflict", err, ErrClaimed)
+	rel()
+	plan, finish := storage.WithPreparation(ctx)
+	_, err = a.PrepareConnection(plan, next)
+	noErr(t, "abandoned", err)
+	finish()
+	if len(registry.Holders(next.Endpoint, "home")) != 0 {
+		t.Fatal("leaked plan reservation")
+	}
+	temp, cancel := context.WithCancel(ctx)
+	_, err = a.PrepareConnection(temp, next)
+	noErr(t, "temporary", err)
+	cancel()
+	deadline := time.Now().Add(time.Second)
+	for len(registry.Holders(next.Endpoint, "home")) > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("leaked reservation")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	commit, err := a.PrepareConnection(ctx, next)
+	noErr(t, "prepare", err)
+	if len(registry.Holders(r.URL, "home")) != 1 || len(registry.Holders(next.Endpoint, "home")) != 1 {
+		t.Fatal("both endpoints must be reserved")
+	}
+	late, err := a.claim(Location{Bucket: "late"}, RoleNative, "late")
+	noErr(t, "late", err)
+	commit()
+	if len(registry.Holders(r.URL, "home")) != 0 || len(registry.Holders(next.Endpoint, "home")) != 1 || len(registry.Holders(next.Endpoint, "late")) != 1 {
+		t.Fatal("claims did not move")
+	}
+	_, err = b.CheckAdoptable(ctx, "home")
+	wantErr(t, "adopt", err, ErrClaimed)
+	_, err = b.AddContainer(ctx, ContainerSpec{Bucket: "home", Prefix: "p/"})
+	wantErr(t, "container", err, ErrClaimed)
+	late()
+	late()
+	if len(registry.Holders(next.Endpoint, "late")) != 0 {
+		t.Fatal("stale release")
+	}
+	noErr(t, "close", a.Close())
+	if len(registry.Holders(next.Endpoint, "home")) != 0 {
+		t.Fatal("leaked home")
+	}
+}
