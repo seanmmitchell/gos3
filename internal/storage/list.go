@@ -18,7 +18,8 @@ import (
 // common prefix is returned once and counts as one entry toward MaxKeys.
 // After emitting a common prefix p the walk restarts strictly after
 // p + "\xff" (valid UTF-8 never contains 0xFF), so all keys under p are
-// skipped with one O(log n) seek instead of being enumerated.
+// skipped with one O(log n) seek instead of being enumerated. Remote
+// walks can opt into streaming via NextDelimiterPage instead.
 
 // ListParams controls ListObjects.
 type ListParams struct {
@@ -138,16 +139,22 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 	limit := maxKeys(p.MaxKeys)
 	var res ListResult
 	after, lastCP := startMarker(p.After, p.Prefix, p.Delimiter)
+	ctx, stream := withDelimiterWalk(ctx, p.Delimiter)
 	count := 0
 	for {
 		restart := false
 		err := b.WalkObjects(ctx, bucket, p.Prefix, after, func(o ObjectInfo) error {
 			if lastCP != "" && strings.HasPrefix(o.Key, lastCP) {
-				// Only reachable for keys with invalid UTF-8 sorting after
-				// lastCP+"\xff"; they belong to an already emitted prefix.
+				// Skip within a page. Seek past a prefix spanning pages.
+				if stream.prefixPage > 0 && stream.pages > stream.prefixPage {
+					after = lastCP + skipSuffix
+					stream.prefixPage = 0
+					restart = true
+					return ErrStopWalk
+				}
 				return nil
 			}
-			if count == limit {
+			if count == limit || (count > 0 && stream.pages > 32) {
 				res.IsTruncated = true
 				return ErrStopWalk
 			}
@@ -156,6 +163,10 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 				res.CommonPrefixes = append(res.CommonPrefixes, cp)
 				res.NextAfter = cp
 				lastCP = cp
+				if stream.pages > 0 {
+					stream.prefixPage = stream.pages
+					return nil
+				}
 				after = cp + skipSuffix
 				restart = true
 				return ErrStopWalk
@@ -202,14 +213,21 @@ func ListObjectVersions(ctx context.Context, b Backend, bucket string, p Version
 	if km, skipped := startMarker(keyMarker, p.Prefix, p.Delimiter); skipped != "" {
 		keyMarker, vidMarker, lastCP = km, "", skipped
 	}
+	ctx, stream := withDelimiterWalk(ctx, p.Delimiter)
 	count := 0
 	for {
 		restart := false
 		err := b.WalkVersions(ctx, bucket, p.Prefix, keyMarker, vidMarker, func(v ObjectInfo) error {
 			if lastCP != "" && strings.HasPrefix(v.Key, lastCP) {
+				if stream.prefixPage > 0 && stream.pages > stream.prefixPage {
+					keyMarker, vidMarker = lastCP+skipSuffix, ""
+					stream.prefixPage = 0
+					restart = true
+					return ErrStopWalk
+				}
 				return nil
 			}
-			if count == limit {
+			if count == limit || (count > 0 && stream.pages > 32) {
 				res.IsTruncated = true
 				return ErrStopWalk
 			}
@@ -218,6 +236,10 @@ func ListObjectVersions(ctx context.Context, b Backend, bucket string, p Version
 				res.CommonPrefixes = append(res.CommonPrefixes, cp)
 				res.NextKeyMarker, res.NextVersionIDMarker = cp, ""
 				lastCP = cp
+				if stream.pages > 0 {
+					stream.prefixPage = stream.pages
+					return nil
+				}
 				keyMarker, vidMarker = cp+skipSuffix, ""
 				restart = true
 				return ErrStopWalk
