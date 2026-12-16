@@ -724,3 +724,60 @@ describe('connections store: stale status checks (review fix)', () => {
     expect(s.statusOf('c').whoami?.accessKey).toBe('good')
   })
 })
+
+it.each([true, false])('revokes a duplicated tab even when storage events are missed (sync=%s)', (sync) => {
+  const a = useConnectionsStore()
+  const { id } = a.add({ endpoint: 'http://one', accessKeyId: 'AK', secretAccessKey: 'SK' })
+  const other = a.add({ endpoint: 'http://two', accessKeyId: 'OTHER', secretAccessKey: 'KEEP' })
+  a.setActive(id)
+  const duplicate = sessionStorage.getItem(SESSION_STORAGE_KEY)!
+  const b = useConnectionsStore(createPinia())
+  b.hydrate()
+  const prior = b.byId(id)!
+  expect(prior.secretAccessKey).toBe('SK')
+  a.clearCredentials(id)
+  sessionStorage.setItem(SESSION_STORAGE_KEY, duplicate)
+  if (sync) {
+    b.syncFromStorage()
+    expect(prior.secretAccessKey).toBe('')
+    expect(b.byId(id)?.secretAccessKey).toBe('')
+    expect(b.activeId).toBeNull()
+    expect(session()[id]).toBeUndefined()
+  }
+  const reload = useConnectionsStore(createPinia())
+  reload.hydrate()
+  expect(reload.byId(id)?.secretAccessKey).toBe('')
+  expect(session()[id]).toBeUndefined()
+  expect(reload.byId(other.id)?.secretAccessKey).toBe('KEEP')
+  reload.setCredentials(id, { accessKeyId: 'AK', secretAccessKey: 'NEW' })
+  const again = useConnectionsStore(createPinia())
+  again.hydrate()
+  expect(again.byId(id)?.secretAccessKey).toBe('NEW')
+})
+
+it('keeps a fresh sign-in made before a disconnect event arrives', () => {
+  const a = useConnectionsStore()
+  const { id } = a.add({ endpoint: 'http://one', accessKeyId: 'AK', secretAccessKey: 'SK' })
+  const b = useConnectionsStore(createPinia())
+  b.hydrate()
+  const prior = b.byId(id)!
+  a.clearCredentials(id)
+  const saved = b.setCredentials(id, { accessKeyId: 'AK', secretAccessKey: 'NEW' })
+  expect(prior.secretAccessKey).toBe('')
+  expect(saved.secretAccessKey).toBe('NEW')
+  expect(session()[id].secretAccessKey).toBe('NEW')
+})
+
+it('rejects an edit form filled before another tab disconnected', () => {
+  const a = useConnectionsStore()
+  const { id } = a.add({ endpoint: 'http://one', accessKeyId: 'AK', secretAccessKey: 'SK' })
+  const b = useConnectionsStore(createPinia())
+  b.hydrate()
+  const current = b.credentialGuard(id)
+  expect(current()).toBe(true)
+  a.clearCredentials(id)
+  expect(current()).toBe(false)
+  b.syncFromStorage()
+  expect(current()).toBe(false)
+  expect(b.credentialGuard(id)()).toBe(true)
+})

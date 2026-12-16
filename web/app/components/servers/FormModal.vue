@@ -91,9 +91,25 @@ const kindItems: { label: string, value: KindChoice, description: string }[] = [
   { label: 'S3-compatible', value: 's3', description: 'AWS, MinIO, Ceph, …' }
 ]
 
+let credentialCurrent: (() => boolean) | undefined
+function checkDisconnect() {
+  if (!credentialCurrent || credentialCurrent()) return true
+  model.value.secretAccessKey = ''
+  open.value = false
+  return false
+}
+
+watch(() => {
+  const source = props.connection ?? props.credentialsFrom
+  return source && store.byId(source.id)?.secretAccessKey
+}, () => {
+  if (open.value) checkDisconnect()
+})
+
 watch(open, (v) => {
   if (!v) return
-  model.value = props.connection ? formFromConnection(props.connection) : formFromInput(props.prefill ?? {})
+  credentialCurrent = props.connection ? store.credentialGuard(props.connection.id) : undefined
+  model.value = props.connection ? formFromConnection(store.byId(props.connection.id) ?? props.connection) : formFromInput(props.prefill ?? {})
   if (!props.connection && !props.prefill?.proxyConnectionId) {
     const current = store.active
     if (current && relayItems.value.some(item => item.value === current.id)) model.value.proxyConnectionId = current.id
@@ -114,8 +130,15 @@ watch(open, (v) => {
 watch(reuseCredentials, (v) => {
   if (!props.credentialsFrom) return
   if (v) {
-    model.value.accessKeyId = props.credentialsFrom.accessKeyId
-    model.value.secretAccessKey = props.credentialsFrom.secretAccessKey
+    const source = store.byId(props.credentialsFrom.id)
+    if (!source || !hasCredentials(source)) {
+      reuseCredentials.value = false
+      return
+    }
+    credentialCurrent = store.credentialGuard(source.id)
+    if (!checkDisconnect()) return
+    model.value.accessKeyId = source.accessKeyId
+    model.value.secretAccessKey = source.secretAccessKey
   } else if (model.value.accessKeyId === props.credentialsFrom.accessKeyId && model.value.secretAccessKey === props.credentialsFrom.secretAccessKey) {
     model.value.accessKeyId = ''
     model.value.secretAccessKey = ''
@@ -130,7 +153,7 @@ const fromIsRoot = computed(() => !!props.credentialsFrom && !!store.statusOf(pr
  * while the form holds those keys and the endpoint is another host.
  */
 const reuseHost = computed(() => {
-  const from = props.credentialsFrom
+  const from = props.credentialsFrom && store.byId(props.credentialsFrom.id)
   if (!from || !hasCredentials(from) || editing.value) return undefined
   if (model.value.accessKeyId.trim() !== from.accessKeyId || model.value.secretAccessKey !== from.secretAccessKey) return undefined
   return credentialReuseHost(model.value.endpoint, from)
@@ -216,6 +239,7 @@ const idConflict = computed(() => (!duplicate.value ? serverIdMatch.value : unde
 // -- test --------------------------------------------------------------------------
 
 async function runTest() {
+  if (!checkDisconnect()) return
   submitted.value = true
   if (errors.value.endpoint || errors.value.region) return
   // Testing signs requests too: same confirmation as saving.
@@ -247,6 +271,7 @@ async function save() {
   try {
     let det = detection.value
     if (model.value.kind === 'auto' && !det && !locked.value) det = await detect()
+    if (!checkDisconnect()) return
     const info = det?.info ?? report.value?.info
     const input = formToInput(model.value, det?.kind ?? report.value?.detectedKind)
     input.name ??= info?.name || props.prefill?.name
