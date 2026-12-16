@@ -154,6 +154,7 @@ func (r *bucketRecord) info(name string) storage.BucketInfo {
 
 // versionRecord is the persisted form of one object version or delete marker.
 type versionRecord struct {
+	ImportedAt   time.Time          `json:"importedAt,omitzero"`
 	VersionID    string             `json:"vid"`
 	DeleteMarker bool               `json:"dm,omitempty"`
 	Size         int64              `json:"size"`
@@ -176,6 +177,7 @@ func (r *versionRecord) info(bucket, key string, latest bool) storage.ObjectInfo
 		DeleteMarker: r.DeleteMarker,
 		Size:         r.Size,
 		LastModified: r.LastModified,
+		ImportedAt:   r.ImportedAt,
 	}
 	if !r.DeleteMarker {
 		oi.ObjectMeta = r.Meta
@@ -232,7 +234,9 @@ var errCorrupt = errors.New("fs: corrupt metadata record")
 // encodeRecord serialises v as format byte + JSON, or + gob when v holds
 // strings that are not valid UTF-8.
 func encodeRecord(v any) ([]byte, error) {
-	if r, ok := v.(*versionRecord); ok {
+	// Persist the optional local time using the extensible record formats.
+	// Leave the compact layouts unchanged for ordinary writes.
+	if r, ok := v.(*versionRecord); ok && r.ImportedAt.IsZero() {
 		return encodeVersionRecord(r), nil
 	}
 	var buf bytes.Buffer

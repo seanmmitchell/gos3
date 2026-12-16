@@ -385,6 +385,10 @@ The worker applies bucket lifecycle rules (`PutBucketLifecycleConfiguration`):
   current/noncurrent state), still matches the rule (tags, size) and is not
   under retention or legal hold. Objects written, re-tagged or locked during
   a pass are therefore never removed or hidden by it.
+- For noncurrent expiration the clock starts at the later of the next
+  version's modification time and its local import time. This includes
+  imported delete markers. Previously stored versions without a recorded
+  import time retain the modification-time rule.
 - The abort pass handles multipart uploads in batches, so buckets with very
   many pending uploads are never loaded into memory at once.
 

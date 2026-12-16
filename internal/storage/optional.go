@@ -176,7 +176,8 @@ type VersionWriter interface {
 	// Commit atomically stores the written bytes as the newest version of
 	// the key, whatever the bucket's versioning status, with exactly
 	// info.VersionID, info.LastModified, info.DeleteMarker and (for objects)
-	// info.ObjectMeta. info.Bucket, Key, Size and IsLatest are ignored: the
+	// info.ObjectMeta. ImportedAt is assigned by the destination for lifecycle aging.
+	// info.Bucket, Key, Size and IsLatest are ignored: the
 	// size is that of the written data. An existing version with the same
 	// version ID (for NullVersionID: the key's null version or null delete
 	// marker) is replaced, wherever it is in the key's history, unless a

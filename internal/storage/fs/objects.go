@@ -80,6 +80,7 @@ func (b *Backend) commitObject(req commitReq) (storage.ObjectInfo, error) {
 		if req.imported != nil {
 			rec.VersionID = req.imported.versionID
 			rec.LastModified = req.imported.lastModified
+			rec.ImportedAt = time.Now().UTC()
 			rec.DeleteMarker = req.imported.deleteMarker
 			unlink, err = importVersion(bb, req.key, &rec)
 		} else {
