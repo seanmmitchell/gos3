@@ -1,9 +1,12 @@
 package resticsnap
 
 import (
+	"encoding/json"
+	"os"
+	"testing"
+
 	"github.com/seanmmitchell/gos3/internal/storage"
 	"github.com/seanmmitchell/gos3/internal/storage/restic"
-	"testing"
 )
 
 func TestAuxRepositoryIncarnation(t *testing.T) {
@@ -15,6 +18,10 @@ func TestAuxRepositoryIncarnation(t *testing.T) {
 	e.configure("b1", cfg)
 	old := e.location("b1")
 	id := e.snapshot("b1").Snapshot
+	oldStage := e.svc.stateOf("b1").Stage
+	if oldStage == "" {
+		t.Fatal("no stage")
+	}
 	if _, err := e.router.DeleteObject(ctx, "b1", "k", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +35,15 @@ func TestAuxRepositoryIncarnation(t *testing.T) {
 	if list, err := e.svc.Snapshots(ctx, "b1"); err != nil || len(list) != 0 {
 		t.Fatalf("recreated: %+v %v", list, err)
 	}
+	raw, err := e.svc.Status(ctx, "b1")
+	var status statusDoc
+	if err != nil || json.Unmarshal(raw, &status) != nil || status.LastSnapshot != "" || !status.LastSuccessAt.IsZero() || !status.LastAttemptAt.IsZero() {
+		t.Fatalf("stale status: %s %v", raw, err)
+	}
 	e.configure("b1", cfg)
+	if _, err := os.Stat(oldStage); !os.IsNotExist(err) {
+		t.Fatalf("old stage: %v", err)
+	}
 	fresh := e.location("b1")
 	if fresh.Repository == old.Repository || fresh.SnapshotInstance == "" || fresh.SnapshotInstance == old.SnapshotInstance {
 		t.Fatal("reused old incarnation")

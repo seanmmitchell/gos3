@@ -432,6 +432,12 @@ func (s *Service) PutConfig(ctx context.Context, bucket string, doc json.RawMess
 	if cfg.Target, err = s.normalizeTarget(ctx, bucket, bi.InstanceID, in.Target, stored); err != nil {
 		return nil, err
 	}
+	if st := s.stateOf(bucket); st.InstanceID != bi.InstanceID && st.Stage != "" {
+		s.removeStage(bucket)
+		if s.stateOf(bucket).Stage != "" {
+			return nil, fmt.Errorf("%w: previous snapshot stage is still in use", jobs.ErrConflict)
+		}
+	}
 	info, _, err := s.resolve(ctx, bucket, cfg.Target, true)
 	if err != nil {
 		return nil, targetError(err)

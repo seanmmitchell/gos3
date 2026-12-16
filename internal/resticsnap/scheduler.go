@@ -483,7 +483,14 @@ type statusDoc struct {
 // the last run, the next scheduled run (none without an enabled
 // configuration) and the active snapshot job.
 func (s *Service) Status(ctx context.Context, bucket string) (json.RawMessage, error) {
+	bi, err := s.router.GetBucket(ctx, bucket)
+	if err != nil {
+		return nil, err
+	}
 	st := s.stateOf(bucket)
+	if st.InstanceID != bi.InstanceID {
+		st = bucketState{}
+	}
 	doc := statusDoc{
 		LastAttemptAt: st.LastAttemptAt, LastSuccessAt: st.LastSuccessAt,
 		LastSnapshot: st.LastSnapshot, LastError: st.LastError,

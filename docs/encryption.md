@@ -483,6 +483,12 @@ keeps them in `restic-snapshots.json` in the system directory.
   moves or a new schedule is saved. A `bucket` target follows the bucket's primary:
   after a move, new snapshots go to the repository on the new backing,
   while the older ones stay where they were written.
+- Recreating a bucket under its former name starts a new snapshot chain
+  and a new aux repository. Before recreation, the remembered repository
+  still supports recovery after deletion. Snapshots in older aux repositories
+  that lack a bucket ID tag are excluded from automatic selection and
+  retention for a live bucket with an instance ID. Use the original
+  repository and its recovery record with the restic CLI to read them.
 - An aux repository's password is the hex encoding of a random key: on an
   fs backing in `.gos3/keys/aux/<name>` (its recovery record
   `.gos3/keys/aux/<name>.restic.json` holds the repository and the
@@ -507,7 +513,8 @@ keeps them in `restic-snapshots.json` in the system directory.
 
 Snapshots have the host `gos3-snapshot` and the tags `gos3-snapshot` and
 `gos3-bucket:<base64url of the bucket name>`, plus
-`gos3-bucket-id:<bucket ID>` in the bucket's own repository; partial
+`gos3-bucket-id:<bucket ID>` in the bucket's own repository or the source
+bucket instance ID in an aux repository when available. Partial
 snapshots (below) also `gos3-partial`. A snapshot's time is the time its
 run started (in whole seconds, always after its parent's). A versioned
 bucket's snapshot holds the current version of each key, not its older
