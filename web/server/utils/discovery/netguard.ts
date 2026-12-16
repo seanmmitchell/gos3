@@ -148,22 +148,48 @@ export function blockedUrlHost(url: string): string | undefined {
 }
 
 /** Resolves a host name to all of its addresses (dns.lookup semantics). */
-export type ResolveFn = (hostname: string, options: { family?: number, hints?: number }) => Promise<LookupAddress[]>
+export type ResolveFn = (hostname: string, options: { family?: number, hints?: number }, signal?: AbortSignal) => Promise<LookupAddress[]>
 
 const systemResolve: ResolveFn = (hostname, options) => new Promise((resolve, reject) => {
   const opts: LookupAllOptions = { all: true, family: options.family as 0 | 4 | 6 | undefined, hints: options.hints }
   dnsLookup(hostname, opts, (err, addresses) => (err ? reject(err) : resolve(addresses)))
 })
 
+// The system resolver can outlive a request. Release a slot only once
+// the actual lookup settles, even after the caller has stopped waiting.
+const MAX_LOOKUPS = 4
+let outstanding = 0
+
+async function boundedLookup(resolve: ResolveFn, host: string, options: Parameters<ResolveFn>[1], signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  if (outstanding >= MAX_LOOKUPS) throw new Error('Discovery resolver busy')
+  outstanding++
+  try {
+    return await resolve(host, options, signal)
+  } finally {
+    outstanding--
+  }
+}
+
+function untilAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
 /**
  * A `lookup` for net/tls connect options that refuses the connection when
  * any address the name resolves to is blocked. It answers in the shape Node
  * asked for (`all: true` → an address list, else one address + family).
  */
-export function guardedLookup(resolve: ResolveFn = systemResolve): LookupFunction {
+export function guardedLookup(resolve: ResolveFn = systemResolve, signal?: AbortSignal): LookupFunction {
   return (hostname, options, callback) => {
     const family = options.family === 'IPv4' ? 4 : options.family === 'IPv6' ? 6 : options.family
-    resolve(hostname, { family, hints: options.hints }).then((addresses) => {
+    untilAbort(resolve(hostname, { family, hints: options.hints }, signal), signal).then((addresses) => {
       const bad = addresses.find(a => isBlockedAddress(a.address))
       if (bad) return callback(new BlockedAddressError(bad.address), options.all ? [] : '', 0)
       if (!addresses.length) {
@@ -205,8 +231,18 @@ function toResponse(res: IncomingMessage): Response {
  * time (see guardedLookup). It never follows redirects, never uses proxies
  * and opens one connection per request (no pooled sockets).
  */
-export function createGuardedFetch(opts: { resolve?: ResolveFn } = {}) {
-  const lookup = guardedLookup(opts.resolve)
+export function createGuardedFetch(opts: { resolve?: ResolveFn, perScan?: boolean } = {}) {
+  // Cache promises, including timeouts and negative answers, only for
+  // this scan. guardedLookup still checks every address on every use.
+  const cache = opts.perScan ? new Map<string, Promise<LookupAddress[]>>() : undefined
+  const resolveHost: ResolveFn = (host, options, signal) => {
+    const key = JSON.stringify([host.toLowerCase(), options.family, options.hints])
+    const pending = cache?.get(key)
+    if (pending) return pending
+    const result = untilAbort(boundedLookup(opts.resolve ?? systemResolve, host, options, signal), signal)
+    cache?.set(key, result)
+    return result
+  }
   return (input: string, init: RequestInit = {}): Promise<Response> => new Promise((resolve, reject) => {
     let url: URL
     try {
@@ -227,7 +263,7 @@ export function createGuardedFetch(opts: { resolve?: ResolveFn } = {}) {
       method: 'GET',
       headers,
       agent: false,
-      lookup,
+      lookup: guardedLookup(resolveHost, init.signal ?? undefined),
       signal: init.signal ?? undefined
     }, res => resolve(toResponse(res)))
     req.once('error', reject)
