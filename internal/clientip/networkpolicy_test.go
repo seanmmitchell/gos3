@@ -1,4 +1,4 @@
-package kubernetes
+package clientip
 
 import (
 	"os"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestNetworkPolicyPeers(t *testing.T) {
-	data, err := os.ReadFile("networkpolicy.yaml")
+	data, err := os.ReadFile("../../deploy/kubernetes/networkpolicy.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
