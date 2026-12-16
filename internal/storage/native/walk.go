@@ -269,9 +269,10 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if !markers.advance(&in, page) {
+			if !markers.accept(in, page) {
 				return s.remoteErr("ListObjectVersions", t, "", bucketOp, errors.New("remote repeated version marker"))
 			}
+			in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
 		}
 	}()
 	if errors.Is(err, storage.ErrStopWalk) {
@@ -317,9 +318,10 @@ func (s *Store) rescanKey(ctx context.Context, t *target, key string, deliver fu
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !markers.advance(&in, page) {
+		if !markers.accept(in, page) {
 			return s.remoteErr("ListObjectVersions", t, "", bucketOp, errors.New("remote repeated version marker"))
 		}
+		in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
 	}
 }
 
@@ -404,7 +406,7 @@ func startAfter(after string) string {
 // Remember IDs for the current key until the listing moves past it.
 type versionMarkers map[string]bool
 
-func (m *versionMarkers) advance(in *s3client.VersionListInput, page s3client.VersionListOutput) bool {
+func (m *versionMarkers) accept(in s3client.VersionListInput, page s3client.VersionListOutput) bool {
 	if in.KeyMarker != page.NextKeyMarker {
 		*m = nil
 	} else {
@@ -416,6 +418,5 @@ func (m *versionMarkers) advance(in *s3client.VersionListInput, page s3client.Ve
 			return false
 		}
 	}
-	in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
 	return true
 }

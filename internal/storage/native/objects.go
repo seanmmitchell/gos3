@@ -238,9 +238,10 @@ func (s *Store) listVersion(ctx context.Context, t *target, key, vid string) (e 
 		if !page.IsTruncated || page.NextKeyMarker == "" {
 			return e, false, nil
 		}
-		if !markers.advance(&in, page) {
+		if !markers.accept(in, page) {
 			return e, false, s.remoteErr("ListObjectVersions", t, key, bucketOp, errors.New("remote repeated version marker"))
 		}
+		in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
 	}
 }
 
