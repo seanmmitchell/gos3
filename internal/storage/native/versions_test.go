@@ -712,34 +712,33 @@ func TestErrorClasses(t *testing.T) {
 	}
 }
 
-// TestAdoptWithObjectScopedCredentials adopts a remote bucket with
-// credentials that may use its objects but not read its configuration (a
-// bucket-scoped Cloudflare R2 token): versioning and object lock are left
-// to the remote. Credentials denied the bucket itself are refused as such
-// (not as an unavailable backing).
+// A successful HEAD is insufficient when the remote hides bucket state.
 func TestAdoptWithObjectScopedCredentials(t *testing.T) {
 	h := newHarness(t, s3clienttest.Options{}, nil)
 	ctx := t.Context()
 	h.remote.CreateBucket(t, "scoped")
-	configOnly := func(r *http.Request) int {
-		if q := r.URL.Query(); q.Has("versioning") || q.Has("object-lock") {
-			return http.StatusForbidden
+	if err := h.remote.Backend.SetBucketVersioning(ctx, "scoped", storage.VersioningEnabled); err != nil {
+		t.Fatal(err)
+	}
+	h.remotePut("scoped", "k", []byte("one"), nil)
+	h.remotePut("scoped", "k", []byte("two"), nil)
+	for _, sub := range []string{"versioning", "object-lock"} {
+		configOnly := func(r *http.Request) int {
+			if r.URL.Query().Has(sub) {
+				return http.StatusForbidden
+			}
+			return 0
 		}
-		return 0
+		h.remote.Fail.Store(&configOnly)
+		if _, err := h.adopt(ctx, "sc", "scoped", ""); !errors.Is(err, storage.ErrRemoteDenied) || errors.Is(err, storage.ErrBackingUnavailable) {
+			t.Fatalf("adopt with denied %s: %v", sub, err)
+		}
 	}
-	h.remote.Fail.Store(&configOnly)
+	h.remote.Fail.Store(nil)
 	st, err := h.adopt(ctx, "sc", "scoped", "")
-	if err != nil {
-		t.Fatalf("adopt with object-scoped credentials: %v", err)
+	if err != nil || st.Versioning != storage.VersioningEnabled {
+		t.Fatalf("adoption after access restored: %+v %v", st, err)
 	}
-	if st.Caps.Versioning || st.Caps.ObjectLock || st.Versioning != storage.VersioningUnversioned || st.ObjectLock {
-		t.Errorf("adopted state %+v, want no versioning or object lock capability", st)
-	}
-	h.mustPut("sc", "k", []byte("x"), storage.ObjectMeta{})
-	if rs, err := h.st.Refresh(ctx, "sc"); err != nil || rs.Caps.Versioning || rs.Caps.ObjectLock {
-		t.Errorf("Refresh = %+v, %v", rs, err)
-	}
-
 	// Denied the bucket as a whole.
 	h.remote.CreateBucket(t, "denied")
 	bucketDenied := func(r *http.Request) int {
@@ -753,7 +752,7 @@ func TestAdoptWithObjectScopedCredentials(t *testing.T) {
 		t.Errorf("adopt a denied remote bucket: %v, want ErrRemoteDenied", err)
 	}
 	// A bound bucket denied later is unavailable.
-	h.remote.Fail.Store(&configOnly)
+	h.remote.Fail.Store(nil)
 	if _, err := h.adopt(ctx, "dn", "denied", ""); err != nil {
 		t.Fatal(err)
 	}

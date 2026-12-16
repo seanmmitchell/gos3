@@ -572,7 +572,7 @@ IAM terms (other services have their own equivalents):
 | Use | Actions |
 |---|---|
 | Home and containers (their bucket and prefix; restic uses the same) | `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` |
-| Every native bucket | `s3:ListBucket`, `s3:ListBucketVersions`, `s3:GetBucketLocation`, `s3:GetBucketVersioning`, `s3:GetBucketObjectLockConfiguration`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject`, `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:GetObjectTagging`, `s3:GetObjectVersionTagging`, `s3:PutObjectTagging`, `s3:PutObjectVersionTagging`, `s3:DeleteObjectTagging`, `s3:DeleteObjectVersionTagging`, `s3:AbortMultipartUpload` |
+| Every native bucket (including state probes) | `s3:ListBucket`, `s3:ListBucketVersions`, `s3:GetBucketLocation`, `s3:GetBucketVersioning`, `s3:GetBucketObjectLockConfiguration`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject`, `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:GetObjectTagging`, `s3:GetObjectVersionTagging`, `s3:PutObjectTagging`, `s3:PutObjectVersionTagging`, `s3:DeleteObjectTagging`, `s3:DeleteObjectVersionTagging`, `s3:AbortMultipartUpload` |
 | Native buckets with object lock | `s3:GetObjectRetention`, `s3:GetObjectLegalHold` (AWS returns lock headers on HEAD and GET only with them), `s3:PutObjectRetention`, `s3:PutObjectLegalHold`, `s3:BypassGovernanceRetention` |
 | Changing versioning or object lock through gos3 | `s3:PutBucketVersioning`, `s3:PutBucketObjectLockConfiguration` |
 | Creating native buckets, dedicated containers and remote buckets; deleting native buckets gos3 created | `s3:CreateBucket` (with object lock also `s3:PutBucketVersioning` and `s3:PutBucketObjectLockConfiguration`), `s3:DeleteBucket` |
@@ -719,6 +719,12 @@ is listed and served normally. When the service answers, the backing
 loads, becomes healthy at the next health check, and buckets found on it
 that have no placement yet are adopted. The same applies while a running
 backing loses its service.
+
+Native creation and adoption require readable versioning and object lock
+state. A service that returns 501 declares the feature unsupported.
+A 403 leaves the state unknown, so gos3 refuses attachment even if HEAD
+succeeds. Grant the bucket configuration read permissions listed above
+and retry. A failed refresh preserves the last recorded state.
 
 A backing with a home is healthy while its home is; one without a home
 while its service answers. Failures that concern **one bucket** do not
