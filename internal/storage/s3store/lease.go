@@ -43,9 +43,10 @@ type leaseDoc struct {
 
 // leaseState is the session's view of its lease.
 type leaseState struct {
-	doc    leaseDoc
-	etag   string
-	lastOK time.Time // local time of the last confirmed write
+	doc     leaseDoc
+	etag    string
+	attempt uint64    // each PUT gets a distinct renewal number, even after a lost reply
+	lastOK  time.Time // local time of the last confirmed write
 }
 
 // leaseToken identifies the last session an engine held. Once that
@@ -196,7 +197,7 @@ func (s *session) leaseLoop() {
 	e := s.e
 	window := e.opts.LeaseTTL - e.opts.LeaseInterval
 	// Leave time for a renewal even at the minimum TTL of two intervals.
-	interval := min(e.opts.LeaseInterval, window/2)
+	interval := max(time.Nanosecond, min(e.opts.LeaseInterval, window/2))
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	deadline := time.NewTimer(window - e.now().Sub(s.lease.lastOK))
@@ -258,7 +259,10 @@ func (s *session) renew() error {
 	ctx, cancel := context.WithTimeout(s.ctx, e.opts.LeaseInterval)
 	defer cancel()
 	next := s.lease.doc
-	next.Renewals++
+	// A readback can surface a write from a previous attempt whose
+	// acknowledgement was lost. Never credit it with this attempt's time.
+	s.lease.attempt++
+	next.Renewals = s.lease.attempt
 	body, _ := json.Marshal(next)
 	started := e.now()
 	etag, err := r.put(ctx, key, body, s3client.PutOptions{IfMatch: s.lease.etag, NoRetry: true})
