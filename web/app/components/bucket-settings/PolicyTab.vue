@@ -59,10 +59,14 @@ function addTemplate() {
   templateTouched.value = true
   if (templateUserError.value) return
   const hadPolicy = !!text.value.trim()
-  text.value = applyBucketTemplate(text.value, templateId.value, props.bucket, { user: templateUser.value.trim() })
+  let replaced = false
+  text.value = applyBucketTemplate(text.value, templateId.value, props.bucket, {
+    user: templateUser.value.trim(),
+    onReplace: () => { replaced = true }
+  })
   templateTouched.value = false
   toast.add({
-    title: hadPolicy ? 'Template statements added' : 'Template applied',
+    title: replaced ? 'Existing template statements updated' : hadPolicy ? 'Template statements added' : 'Template applied',
     description: 'Review the policy, then save.',
     color: 'success',
     icon: 'i-lucide-circle-check'

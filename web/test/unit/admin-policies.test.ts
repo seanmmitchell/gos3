@@ -353,3 +353,17 @@ describe('caller-chosen key pairs', () => {
     expect(explainCreateKeyError(other, true)).toBe(other)
   })
 })
+
+it.each([['alice.smith', 'alicesmith'], ['alice', 'bob'], ['a+b', 'a.b']])('preserves grants for %s and %s', (first, second) => {
+  let replacements = 0
+  const onReplace = () => { replacements++ }
+  let text = applyBucketTemplate('', 'user-readonly', 'photos', { user: first, onReplace })
+  text = applyBucketTemplate(text, 'user-readonly', 'photos', { user: second, onReplace })
+  expect(replacements).toBe(0)
+  text = applyBucketTemplate(text, 'user-readonly', 'photos', { user: second, onReplace })
+  expect(replacements).toBe(1)
+  const doc = JSON.parse(text) as { Statement: { Sid: string, Principal: { AWS: string[] } }[] }
+  expect(doc.Statement).toHaveLength(4)
+  expect(new Set(doc.Statement.map(s => s.Sid)).size).toBe(4)
+  expect(doc.Statement.map(s => s.Principal.AWS[0])).toEqual([first, first, second, second])
+})
