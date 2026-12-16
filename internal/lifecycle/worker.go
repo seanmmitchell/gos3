@@ -561,6 +561,7 @@ func (p *pass) walkUnversioned(ctx context.Context) error {
 // with the next batch: it is the next walk's resume marker, and deleting it
 // first would make resuming after it backend-dependent.
 func (p *pass) walkVersioned(ctx context.Context) error {
+	ctx = storage.WithVersionDeleteCursor(ctx)
 	b := p.w.backend
 	var (
 		keyMarker, vidMarker string
