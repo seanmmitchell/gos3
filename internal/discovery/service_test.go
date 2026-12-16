@@ -377,15 +377,16 @@ func TestServiceBeaconDiscovery(t *testing.T) {
 		t.Errorf("self included: %v / %v", ids(a.Peers()), ids(b.Peers()))
 	}
 
-	// B stops: bye marks it unhealthy at A.
+	// The shutdown datagram prompts a probe. Only an HTTP failure
+	// confirms the service is unhealthy.
+	srvB.Close()
 	b.Stop()
-	eventually(t, 3*time.Second, "A marks B unhealthy", func() bool {
+	eventually(t, 12*time.Second, "A marks B unhealthy", func() bool {
 		ps := a.Peers()
 		return len(ps) == 1 && !ps[0].Healthy && ps[0].Error != ""
 	})
 	a.Stop()
 	srvA.Close()
-	srvB.Close()
 }
 
 func TestBrowse(t *testing.T) {

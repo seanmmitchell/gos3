@@ -165,12 +165,12 @@ or unavailable, and that the standalone UI's Node server speaks too.
 // query's source address/port within 0–500 ms (random delay).
 {"proto":"gos3-beacon/1","type":"query","nonce":"r4nd0m"}
 
-// Bye — best-effort on graceful shutdown; receivers mark the peer unhealthy.
+// Bye — best-effort on graceful shutdown; receivers schedule a probe.
 {"proto":"gos3-beacon/1","type":"bye","id":"…"}
 ```
 
 Receivers ignore their own ID. Because nothing in a datagram is
-authenticated, a server only ever probes the sender:
+authenticated, a receiver restricts new announcement URLs to the sender.
 
 - Datagrams are accepted only from senders on this host or on a directly
   connected subnet (beacons never cross a router legitimately), and never
@@ -185,15 +185,15 @@ authenticated, a server only ever probes the sender:
   sender name local ports too, see `could not be verified` below). Host names
   in announces are never resolved. An empty `urls` means the source IP with
   the default port.
-- Announces are rate-limited per sender (a burst of 32, then 4 per second)
+- Announces and shutdown hints share a rate limit per sender (a burst of 32, then 4 per second)
   and in total (a burst of 256, then 128 per second). Queries are answered
   at most 4 times in a burst, then once per second, per sender, and 20
   times per second in total. At most 1024 senders are tracked; a new one
   replaces the least recently active one.
 - Unicast replies to queries are sent with TTL 1.
-- A `bye` is believed only when it comes from one of the peer's known
-  addresses; otherwise a verified peer is re-probed instead of being marked
-  unhealthy.
+- A `bye` schedules a fresh probe of the named verified peer at its
+  recorded addresses, regardless of the sender. The datagram alone never
+  changes health.
 
 Queriers should send from an ephemeral UDP socket and listen on it for
 the unicast replies; servers do the same, so replies are never delivered to
@@ -245,8 +245,7 @@ scan. The server's own address is probed but left out of `found`.
   `scan` and `probe` (admin API probe). `verified` is false for a sighting
   that has not been confirmed through `/_gos3/info` yet; treat it as a hint.
 - `firstSeen` / `lastSeen` per peer; `healthy` reflects the latest probe. A
-  `bye` beacon from one of the peer's addresses or a failed probe marks the
-  peer unhealthy; an address that now answers with a different ID marks it
+  failed probe marks the peer unhealthy; an address that now answers with a different ID marks it
   unhealthy too. A failed probe of an unverified sighting never marks a
   verified peer unhealthy. `error` holds a fixed category (`connection
   refused`, `timed out`, `not a gos3 server`, `TLS certificate not trusted`,

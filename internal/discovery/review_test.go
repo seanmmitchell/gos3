@@ -29,7 +29,7 @@ func announceBytes(t *testing.T, id string, urls ...string) []byte {
 // beacon datagrams: senders off the local link are ignored, announced
 // URLs only ever point at the sender (no blind SSRF / port scanning of
 // other hosts through the server), each sender's announces are rate
-// limited, and the sender of a bye is passed on for verification.
+// limited. Shutdown hints are tested separately.
 func TestBeaconSenderRestrictions(t *testing.T) {
 	sink := &recordSink{}
 	clk := newFakeClock()
@@ -79,11 +79,8 @@ func TestBeaconSenderRestrictions(t *testing.T) {
 	}
 }
 
-// TestByeRequiresPeerAddress checks that a spoofed bye (any datagram with a
-// known peer's ID) no longer marks a verified peer unhealthy: only a bye
-// from one of the peer's addresses is believed; others just make the peer
-// due for a re-probe.
-func TestByeRequiresPeerAddress(t *testing.T) {
+// A shutdown hint prompts a probe regardless of the sender address.
+func TestByeOnlySchedulesProbe(t *testing.T) {
 	s := New(quietConfig(), nil, testLogger(t))
 	clk := newFakeClock()
 	s.now = clk.Now
@@ -98,9 +95,10 @@ func TestByeRequiresPeerAddress(t *testing.T) {
 	if d := s.table.due(clk.Now(), reprobeEvery); len(d) != 1 {
 		t.Error("unconfirmed bye did not schedule a re-probe")
 	}
+	s.table.observeInfo(info, "http://10.0.0.5:9000", SourceBeacon, clk.Now(), "")
 	s.bye(info.ID, netip.MustParseAddr("10.0.0.5"))
-	if p, _ = s.table.get(info.ID); p.Healthy || p.Error != "server announced shutdown" {
-		t.Fatalf("bye from the peer ignored: %+v", p)
+	if p, _ = s.table.get(info.ID); !p.Healthy || p.Error != "" || len(s.table.due(clk.Now(), reprobeEvery)) != 1 {
+		t.Fatalf("matching address changed health or missed probe: %+v", p)
 	}
 }
 

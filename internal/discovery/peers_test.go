@@ -84,7 +84,7 @@ func TestPeerTableMergeAndTTL(t *testing.T) {
 		t.Error("unverified address added to verified peer")
 	}
 
-	// Probe failure marks unhealthy; bye too.
+	// Only a failed probe marks the peer unhealthy.
 	tb.probeFailed("p1", "connection refused", clk.Now())
 	p, _ = tb.get("p1")
 	if p.Healthy || p.Error != "connection refused" || !p.Verified {
@@ -94,12 +94,12 @@ func TestPeerTableMergeAndTTL(t *testing.T) {
 		t.Error("unhealthy peer should be re-probed on sighting")
 	}
 	tb.observeInfo(testInfo("p1", "real-name"), "http://10.0.0.2:9000", "", clk.Now(), "self")
-	tb.bye("p1", func(a string) bool { return a == "http://10.0.0.2:9000" })
+	tb.bye("p1")
 	p, _ = tb.get("p1")
-	if p.Healthy || p.Error == "" {
+	if !p.Healthy || p.Error != "" {
 		t.Errorf("after bye: %+v", p)
 	}
-	tb.bye("unknown", func(string) bool { return true }) // no-op
+	tb.bye("unknown") // no-op
 
 	// TTL expiry: last seen at clk.Now(); not expired at exactly TTL, expired after.
 	last := p.LastSeen

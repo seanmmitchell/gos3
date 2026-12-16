@@ -507,7 +507,9 @@ func (b *beacon) handle(ctx context.Context, data []byte, src net.Addr) {
 		}
 		b.scheduleReply(ctx, src)
 	case beaconBye:
-		if m.ID != selfID {
+		// Shutdown hints share both announce budgets.
+		now := b.now()
+		if m.ID != selfID && b.limit.allow(srcIP, now) && b.announces.allow(now) {
 			b.sink.bye(m.ID, srcIP)
 		}
 	}
