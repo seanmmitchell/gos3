@@ -902,3 +902,27 @@ func TestDeleteVersionIfGoneVersionDoesNotDeadlock(t *testing.T) {
 	// The key is not wedged.
 	h.mustPut("b", "k", []byte("three"), storage.ObjectMeta{})
 }
+
+func TestOpenRequiresKnownSize(t *testing.T) {
+	h := newHarness(t, s3clienttest.Options{Wrap: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/unknown-size") {
+				w.Header().Set("ETag", "\"stable\"")
+				w.WriteHeader(http.StatusOK)
+				if r.Method == http.MethodGet {
+					io.WriteString(w, strings.Repeat("a", 4096))
+				}
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}}, nil)
+	h.mk("b", storage.CreateBucketOptions{})
+	if _, body, err := h.OpenObject(t.Context(), "b", "unknown-size", ""); err == nil {
+		body.Close()
+		t.Error("opened object with unknown GET and HEAD lengths")
+	}
+	if _, err := h.GetObjectInfo(t.Context(), "b", "unknown-size", ""); err == nil {
+		t.Error("accepted unknown HEAD length")
+	}
+}

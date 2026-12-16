@@ -24,6 +24,7 @@ func TestGetObjectValidatesRemoteRange(t *testing.T) {
 		{"short span", 206, "bytes 2-2/6", "c", s3client.GetOptions{Offset: 2, Length: 2}, false},
 		{"bad total", 206, "bytes 2-3/3", "cd", s3client.GetOptions{Offset: 2, Length: 2}, false},
 		{"wrong length", 206, "bytes 2-3/6", "cde", s3client.GetOptions{Offset: 2, Length: 2}, false},
+		{"unsolicited range on 200", 200, "bytes 0-1/6", "abcdef", s3client.GetOptions{}, false},
 		{"unsolicited partial", 206, "bytes 0-1/6", "ab", s3client.GetOptions{}, false},
 		{"valid", 206, "bytes 2-3/6", "cd", s3client.GetOptions{Offset: 2, Length: 2}, true},
 		{"to end", 206, "bytes 2-5/6", "cdef", s3client.GetOptions{Offset: 2}, true},
