@@ -77,7 +77,9 @@ gos3 logs to stderr with Go's `log/slog`, as `text` (default) or `json`
   (`<data>/.gos3/root-credentials.json`, or a temporary file deleted on exit
   for a server without a data directory). The secret is never written to the
   log. With JSON logs the banner is one structured line (with
-  `credentialsFile`).
+  `credentialsFile`). When JSON logging or `--quiet` suppresses the text
+  banner, an ephemeral server writes a private temporary file even on
+  a terminal. A startup warning gives its path. The server removes it on exit.
 - A warning names each unknown `Host` the server is asked for (the first
   request per name; see `server.allowed_hosts` in
   [configuration.md](configuration.md#server)).

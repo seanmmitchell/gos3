@@ -112,6 +112,10 @@ func (c *configFlags) load() (config.Config, error) {
 var onServerReady func(*server.Server)
 
 func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	return serveWithTerminal(ctx, args, stdout, stderr, isTerminal(stderr))
+}
+
+func serveWithTerminal(ctx context.Context, args []string, stdout, stderr io.Writer, terminal bool) error {
 	fs := newFlagSet("serve", "gos3 [serve|server] [flags] [data]", stderr)
 	cf := addConfigFlags(fs)
 	quiet := fs.Bool("quiet", false, "suppress the startup banner")
@@ -159,7 +163,7 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	}
 	// A generated secret key is shown only on a terminal: anything else
 	// (docker, journald, Kubernetes) collects and keeps the output.
-	showSecret := isTerminal(stderr)
+	showSecret := !ctl.JSON() && !*quiet && terminal
 	credsFile := srv.RootCredentialsFile()
 	if srv.CredentialsSource() == config.CredentialsEphemeral && !showSecret {
 		f, err := writeEphemeralCredentials(srv)
@@ -169,7 +173,13 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		}
 		defer os.Remove(f)
 		credsFile = f
-		logger.Warn("root credentials: the temporary keys were written to a private file, deleted on exit", "file", f)
+		// This one-time path is required even if ordinary warnings are filtered.
+		format, field := "text", "file"
+		if ctl.JSON() {
+			format, field = "json", "credentialsFile"
+		}
+		notice, _ := server.NewLogger(stderr, "warn", format)
+		notice.Warn("root credentials: the temporary keys were written to a private file, deleted on exit", field, f)
 	}
 	go func() {
 		select {
@@ -192,15 +202,10 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	return srv.Run(ctx)
 }
 
-// isTerminal reports whether w is a terminal (a character device; /dev/null
-// counts too, which is harmless).
+// isTerminal excludes character devices such as NUL and /dev/null.
 func isTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+	return ok && terminalFD(f)
 }
 
 // writeEphemeralCredentials writes the root credentials of a server
