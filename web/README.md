@@ -129,7 +129,7 @@ feature.
 |---|---|---|
 | `GET /api/discovery/capabilities` | | `{localDiscovery, mdns, beacon, scan, maxScanHosts}` |
 | `GET /api/discovery/local?wait=<ms>` | `wait` 500–10000 (default 3000) | mDNS browse (`_gos3._tcp`) + beacon query (`239.255.73.83:7373`), then `/_gos3/info` verification: `{peers, errors, candidates, elapsedMs}` |
-| `POST /api/discovery/scan` | admin API `ScanRequest` (`timeout` in ns) | `ScanResult`; ≤ 1024 hosts, ≤ 64 ports, ≤ 4096 probes, concurrency ≤ 64 |
+| `POST /api/discovery/scan` | admin API `ScanRequest` (`timeout` in ns) | `ScanResult`; ≤ 1024 hosts, ≤ 64 ports, ≤ 4096 probes, concurrency ≤ 64, five-minute scan deadline (504 on timeout) |
 | `POST /api/discovery/probe` | `{"url": "http://host:9000"}` | the server's `Info`, or 502 `ProbeFailed` with a coarse reason (`unreachable`, `timed out`, `HTTP <status>`, `authentication required`, `not a gos3 server`, `address not allowed`) |
 
 - Errors use the admin envelope `{"error": {"code", "message"}}`.

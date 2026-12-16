@@ -118,6 +118,31 @@ describe('review round 2: global concurrency limits', () => {
     expect(s.tryAcquire()).toBeUndefined()
   })
 
+  it('releases the slot and returns 504 when a scan stalls for five minutes', async () => {
+    stubH3()
+    const handler = (await import('~~/server/api/discovery/scan.post')).default as unknown as Handler
+    const event = fakeEvent({ 'host': 'localhost:3000', 'content-type': 'application/json' }, { targets: ['127.0.0.1'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const result = handler(event)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(scanGate.waiters).toHaveLength(1)
+      const { runScan } = await import('~~/server/utils/discovery/scan')
+      const signal = vi.mocked(runScan).mock.lastCall?.[1]?.signal
+      expect(signal?.aborted).toBe(false)
+      expect(scanSlots.inUse).toBe(1)
+      await vi.advanceTimersByTimeAsync(299_999)
+      expect(scanSlots.inUse).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(scanSlots.inUse).toBe(0)
+      expect(await result).toMatchObject({ error: { code: 'RequestTimeout' } })
+      expect(event.status).toBe(504)
+      expect(signal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('POST /api/discovery/scan answers 429 beyond MAX_CONCURRENT_SCANS and frees slots when scans end', async () => {
     stubH3()
     const handler = (await import('~~/server/api/discovery/scan.post')).default as unknown as Handler
