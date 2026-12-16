@@ -212,7 +212,7 @@ describe('C6: enforcement at connect time', () => {
     const resolve = fixed('127.0.0.1')
     const info = await fetchInfo(`http://gos3.test:${srv!.port}`, { fetch: createGuardedFetch({ resolve }) })
     expect(info.id).toBe(INFO.id)
-    expect(resolve).toHaveBeenCalledWith('gos3.test', expect.anything())
+    expect(resolve).toHaveBeenCalledWith('gos3.test', expect.anything(), expect.any(AbortSignal))
   })
 
   it('refuses a host name that resolves to a metadata address', async () => {
