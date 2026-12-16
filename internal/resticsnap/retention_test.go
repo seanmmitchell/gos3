@@ -96,7 +96,7 @@ func TestRetentionGuard(t *testing.T) {
 	}
 	marked := tree("marked", TagSnapshot, restic.BucketTag("g1"), restic.TagObject)
 	other := tree("other", TagSnapshot, restic.BucketTag("g2"))
-	ours := tree("ours", TagSnapshot, restic.BucketTag("g1"))
+	ours := tree("ours", TagSnapshot, restic.BucketTag("g1"), restic.BucketIDTag(loc.SnapshotInstance))
 
 	var last string
 	for range 3 {

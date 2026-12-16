@@ -251,7 +251,7 @@ func (s *Service) findSnapshot(ctx context.Context, loc restic.Location, bucket,
 		return restic.Snapshot{}, fmt.Errorf("%w: %s", restic.ErrSnapshotNotFound, id)
 	}
 	sn := list[0]
-	if !snapshotGuard(bucket)(sn) {
+	if !snapshotGuard(bucket, loc.SnapshotInstance)(sn) {
 		return restic.Snapshot{}, invalidSpec("snapshot %s is not a whole-bucket snapshot of bucket %q", id, bucket)
 	}
 	if sn.HasTag(TagPartial) || slices.Contains(s.stateOf(bucket).Unverified, id) {

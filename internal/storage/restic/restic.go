@@ -47,6 +47,8 @@ import (
 
 // Location is how restic reaches one repository.
 type Location struct {
+	// SnapshotInstance binds auxiliary snapshots to the source bucket incarnation.
+	SnapshotInstance string
 	// Repository is restic's --repo: a local directory, or for example
 	// "s3:https://host/bucket/path" (see S3Repository).
 	Repository string
