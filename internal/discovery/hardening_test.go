@@ -452,3 +452,29 @@ func TestScanFoundBounded(t *testing.T) {
 		t.Errorf("addresses = %v", p.Addresses)
 	}
 }
+
+func TestByeBudgets(t *testing.T) {
+	sink := &recordSink{}
+	clk := newFakeClock()
+	b := newBeacon(beaconOptions{selfInfo: func() Info { return testInfo("aaaaaaaaaaaaaaaa", "alpha") }, sink: sink, logger: testLogger(t), now: clk.Now}, nil, nil, func() []net.Addr { return nil })
+	b.local = lanNets()
+	msg, err := encodeBeacon(beaconMsg{Type: beaconBye, ID: "bbbbbbbbbbbbbbbb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(last byte) {
+		for range 2 * sourceBurst {
+			b.handle(t.Context(), msg, &net.UDPAddr{IP: net.IPv4(192, 0, 2, last), Port: 7373})
+		}
+	}
+	send(10)
+	if _, byes := sink.snapshot(); len(byes) != sourceBurst {
+		t.Fatalf("sender: %d", len(byes))
+	}
+	for i := 11; i < 30; i++ {
+		send(byte(i))
+	}
+	if _, byes := sink.snapshot(); len(byes) != announceBurst {
+		t.Fatalf("global: %d", len(byes))
+	}
+}

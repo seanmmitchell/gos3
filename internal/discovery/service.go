@@ -224,25 +224,8 @@ func (s *Service) candidate(c candidate) {
 	}
 }
 
-// bye implements sink. A bye is only believed from an address the peer is
-// known at (see peerTable.bye); otherwise the peer is re-probed soon.
-func (s *Service) bye(id string, src netip.Addr) {
-	s.table.bye(id, func(addr string) bool { return addrMatchesSource(addr, src, hostNets.isLocal) })
-}
-
-// addrMatchesSource reports whether the peer address addr (a base URL) is
-// at src: same IP, or a loopback or local address when src is this host.
-func addrMatchesSource(addr string, src netip.Addr, isLocal func(netip.Addr) bool) bool {
-	_, host, _, ok := urlHostPort(addr)
-	if !ok {
-		return false
-	}
-	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
-	if err != nil {
-		return false
-	}
-	return advertisedBy(ip, src, isLocal)
-}
+// bye implements sink. The source is unauthenticated even for known addresses.
+func (s *Service) bye(id string, _ netip.Addr) { s.table.bye(id) }
 
 // verify probes the candidate's URLs in order; the first valid answer adds
 // (or refreshes) the peer with the candidate's source.

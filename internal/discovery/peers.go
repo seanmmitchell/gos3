@@ -647,23 +647,13 @@ func (t *peerTable) sightingFailed(id, errMsg string, now time.Time) {
 	}
 }
 
-// bye handles a shutdown announcement for peer id. It is believed (the
-// peer is marked unhealthy) only when fromPeer accepts one of the peer's
-// addresses, i.e. the datagram came from where the peer is known to be;
-// otherwise a verified peer is merely made due for a re-probe.
-func (t *peerTable) bye(id string, fromPeer func(addr string) bool) {
+// bye schedules verification. A UDP sender cannot establish peer health.
+func (t *peerTable) bye(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	e, ok := t.peers[id]
-	if !ok {
-		return
+	if e := t.peers[id]; e != nil {
+		e.lastProbe = time.Time{}
 	}
-	if slices.ContainsFunc(e.peer.Addresses, fromPeer) {
-		e.peer.Healthy = false
-		e.peer.Error = "server announced shutdown"
-		return
-	}
-	e.lastProbe = time.Time{}
 }
 
 // findByAddr returns the IDs of peers observed at addr.
