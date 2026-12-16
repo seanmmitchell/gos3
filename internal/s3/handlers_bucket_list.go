@@ -238,7 +238,9 @@ func (s *Server) handleListObjects(w http.ResponseWriter, r *http.Request, rc *r
 			return bucketError(err, rc.bucket)
 		}
 		res.IsTruncated = lr.IsTruncated
-		if lr.IsTruncated && p.delimiter != "" {
+		// A native page can end on a hidden key, with no Contents
+		// entry from which a V1 client could infer its next marker.
+		if lr.IsTruncated && (p.delimiter != "" || len(lr.Objects) == 0 || lr.Objects[len(lr.Objects)-1].Key != lr.NextAfter) {
 			res.NextMarker = p.enc(lr.NextAfter)
 		}
 		res.Contents = p.contents(lr.Objects, listingOwner(bi))

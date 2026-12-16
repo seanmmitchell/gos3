@@ -51,7 +51,7 @@ func (s *Store) WalkObjects(ctx context.Context, bucket, prefix, after string, f
 	if !t.versioned() {
 		return s.walkCurrent(ctx, t, prefix, after, fn)
 	}
-	return s.walkVersions(ctx, t, prefix, after, "", "", func(e s3client.ObjectAttrs, first bool) error {
+	return s.walkVersions(ctx, t, prefix, after, "", "", true, func(e s3client.ObjectAttrs, first bool) error {
 		if !first || e.DeleteMarker {
 			return nil
 		}
@@ -86,7 +86,7 @@ func (s *Store) walkVersionInfos(ctx context.Context, t *target, prefix, keyMark
 	if keyMarker == "" {
 		versionIDMarker = ""
 	}
-	return s.walkVersions(ctx, t, prefix, keyMarker, versionIDMarker, held, func(e s3client.ObjectAttrs, first bool) error {
+	return s.walkVersions(ctx, t, prefix, keyMarker, versionIDMarker, held, false, func(e s3client.ObjectAttrs, first bool) error {
 		info := s.listedInfo(t, e.Key, e)
 		info.IsLatest = e.IsLatest && first
 		return fn(info)
@@ -159,7 +159,7 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 // have gone: their overlays are pruned (pruneListed) once the walk moved
 // past the key. Pruning takes the key's object lock, except for held, a
 // key whose lock the caller holds already (the lock is not reentrant).
-func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, vidMarker, held string,
+func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, vidMarker, held string, currentOnly bool,
 	fn func(e s3client.ObjectAttrs, first bool) error) error {
 	if impossiblePrefix(prefix) {
 		return nil
@@ -272,6 +272,14 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 				return err
 			}
 			in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
+			// Do not spend the remaining budget on older versions of a
+			// hidden prefix root. A key-only seek preserves its children.
+			if currentOnly && storage.ListingPrefixRoot(ctx, in.KeyMarker) {
+				in.VersionIDMarker = ""
+				if track != nil && track.key == in.KeyMarker {
+					track.complete = false
+				}
+			}
 		}
 	}()
 	if errors.Is(err, storage.ErrStopWalk) {

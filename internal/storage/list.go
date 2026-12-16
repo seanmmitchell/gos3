@@ -38,7 +38,7 @@ type ListResult struct {
 	Objects        []ObjectInfo
 	CommonPrefixes []string
 	IsTruncated    bool
-	// NextAfter is the last key or common prefix returned (use as the next
+	// NextAfter is the last returned prefix or the last key scanned (use as the next
 	// After / NextMarker / continuation) when IsTruncated.
 	NextAfter string
 }
@@ -137,7 +137,7 @@ func maxKeys(n int) int {
 // empty page. Otherwise truncation requires another visible entry.
 func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (ListResult, error) {
 	limit := maxKeys(p.MaxKeys)
-	ctx, budget := beginListing(ctx, limit)
+	ctx, budget := beginListing(ctx, limit, p.Prefix, p.Delimiter)
 	var res ListResult
 	after, lastCP := startMarker(p.After, p.Prefix, p.Delimiter)
 	count := 0
@@ -206,7 +206,7 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 // Both are "" when not truncated.
 func ListObjectVersions(ctx context.Context, b Backend, bucket string, p VersionListParams) (VersionListResult, error) {
 	limit := maxKeys(p.MaxKeys)
-	ctx, budget := beginListing(ctx, limit)
+	ctx, budget := beginListing(ctx, limit, p.Prefix, p.Delimiter)
 	var res VersionListResult
 	keyMarker, vidMarker := p.KeyMarker, p.VersionIDMarker
 	if keyMarker == "" {
