@@ -54,12 +54,15 @@ func cmdConfig(args []string, stdout, stderr io.Writer) error {
 		// The server lays the runtime settings saved from the web UI or
 		// admin API (<data>/.gos3/settings.json) over the static layers.
 		layers := "defaults < file < GOS3_* env < flags"
-		if err := cfg.LoadBackings(); err != nil {
-			return err
-		}
-		if path := cfg.BackingsPath(); cfg.Admin.Enabled && path != "" {
-			if _, err := os.Stat(path); err == nil {
-				layers += " < " + path
+		// serve validates the static layers before loading saved backings.
+		if cfg.Validate() == nil {
+			if err := cfg.LoadBackings(); err != nil {
+				return err
+			}
+			if path := cfg.BackingsPath(); cfg.Admin.Enabled && path != "" {
+				if _, err := os.Stat(path); err == nil {
+					layers += " < " + path
+				}
 			}
 		}
 		var overridden []config.SettingOverride

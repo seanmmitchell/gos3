@@ -305,6 +305,13 @@ func TestConfigPrintSavedBackings(t *testing.T) {
 			t.Fatalf("saved backing missing: %d %s %s", code, out, stderr)
 		}
 	}
+	bad := filepath.Join(cfg.Storage.Path, "invalid.yaml")
+	if err := os.WriteFile(bad, []byte("storage:\n  default_backing: missing\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := runCmd(t, "config", "print", "--config", bad, "--data", cfg.Storage.Path, "--json"); code == 0 || !strings.Contains(stderr, "unknown backing") {
+		t.Fatalf("overlay masked invalid static configuration: %d %s", code, stderr)
+	}
 	if err := os.WriteFile(cfg.BackingsPath(), []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
