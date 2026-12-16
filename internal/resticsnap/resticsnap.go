@@ -388,10 +388,10 @@ func safeName(name string) string {
 // snapshotGuard returns the guard of restic.Runtime.Forget for the
 // whole-bucket snapshots of bucket: host SnapshotHost, tags TagSnapshot and
 // the bucket's tag, never a per-version archive snapshot.
-func snapshotGuard(bucket string) func(restic.Snapshot) bool {
+func snapshotGuard(bucket, instance string) func(restic.Snapshot) bool {
 	tag := restic.BucketTag(bucket)
 	return func(s restic.Snapshot) bool {
-		return s.Host == SnapshotHost && s.HasTag(TagSnapshot) && s.HasTag(tag) && !s.HasTag(restic.TagObject)
+		return (instance == "" || s.HasTag(restic.BucketIDTag(instance))) && s.Host == SnapshotHost && s.HasTag(TagSnapshot) && s.HasTag(tag) && !s.HasTag(restic.TagObject)
 	}
 }
 

@@ -407,7 +407,8 @@ func (s *Service) loadConfig(ctx context.Context, bucket string) (Config, error)
 // whose restic archive scope is "all" (a prune takes restic's exclusive
 // lock, which stalls their writes), else to true.
 func (s *Service) PutConfig(ctx context.Context, bucket string, doc json.RawMessage) (json.RawMessage, error) {
-	if _, err := s.router.GetBucket(ctx, bucket); err != nil {
+	bi, err := s.router.GetBucket(ctx, bucket)
+	if err != nil {
 		return nil, err
 	}
 	var in configInput
@@ -428,8 +429,14 @@ func (s *Service) PutConfig(ctx context.Context, bucket string, doc json.RawMess
 	} else if !errors.Is(err, storage.ErrConfigNotFound) && !errors.Is(err, jobs.ErrInvalidSpec) {
 		return nil, err
 	}
-	if cfg.Target, err = s.normalizeTarget(ctx, bucket, in.Target, stored); err != nil {
+	if cfg.Target, err = s.normalizeTarget(ctx, bucket, bi.InstanceID, in.Target, stored); err != nil {
 		return nil, err
+	}
+	if st := s.stateOf(bucket); st.InstanceID != bi.InstanceID && st.Stage != "" {
+		s.removeStage(bucket)
+		if s.stateOf(bucket).Stage != "" {
+			return nil, fmt.Errorf("%w: previous snapshot stage is still in use", jobs.ErrConflict)
+		}
 	}
 	info, _, err := s.resolve(ctx, bucket, cfg.Target, true)
 	if err != nil {
@@ -442,7 +449,7 @@ func (s *Service) PutConfig(ctx context.Context, bucket string, doc json.RawMess
 	if err := s.router.PutBucketConfig(ctx, bucket, storage.ConfigResticSnapshots, raw); err != nil {
 		return nil, err
 	}
-	s.remember(bucket, cfg.Target, info.Repository)
+	s.remember(bucket, bi.InstanceID, cfg.Target, info.Repository)
 	s.configChanged(bucket)
 	s.log.Info("resticsnap: snapshot configuration stored", "bucket", bucket, "target", cfg.Target.Kind,
 		"backing", cfg.Target.Backing, "repository", info.Repository, "enabled", cfg.Enabled)
@@ -477,8 +484,8 @@ func (s *Service) archiveScopeAll(ctx context.Context, bucket string) (bool, err
 
 // normalizeTarget returns the target of a PUT whose target is in (nil:
 // the default), given the stored configuration's target (nil: none).
-func (s *Service) normalizeTarget(ctx context.Context, bucket string, in, stored *Target) (Target, error) {
-	repo := s.rememberedRepo(bucket)
+func (s *Service) normalizeTarget(ctx context.Context, bucket, instance string, in, stored *Target) (Target, error) {
+	repo := s.rememberedRepo(bucket, instance)
 	if stored != nil && stored.Repo != "" {
 		repo = stored.Repo
 	}
@@ -560,7 +567,14 @@ func (s *Service) resolve(ctx context.Context, bucket string, t Target, create b
 		if !ok {
 			return restic.RepositoryInfo{}, restic.Location{}, fmt.Errorf("backing %q keeps no restic repositories: %w", t.Backing, errors.ErrUnsupported)
 		}
+		bi, err := s.router.GetBucket(ctx, bucket)
+		if errors.Is(err, storage.ErrBucketNotFound) && !create {
+			bi.InstanceID = s.stateOf(bucket).InstanceID
+		} else if err != nil {
+			return restic.RepositoryInfo{}, restic.Location{}, err
+		}
 		info, loc, err := h.ResticAuxRepository(ctx, t.Repo, create)
+		loc.SnapshotInstance = bi.InstanceID
 		info.Backing = t.Backing
 		return info, loc, err
 	}

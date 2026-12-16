@@ -37,6 +37,13 @@ func (s *Service) targetOf(ctx context.Context, bucket string) (Target, bool, er
 		return c.Target, true, nil
 	case errors.Is(err, storage.ErrConfigNotFound), errors.Is(err, storage.ErrBucketNotFound):
 		if st := s.stateOf(bucket); st.Target != nil {
+			bi, getErr := s.router.GetBucket(ctx, bucket)
+			if getErr == nil && bi.InstanceID != st.InstanceID {
+				return Target{}, false, nil
+			}
+			if getErr != nil && !errors.Is(getErr, storage.ErrBucketNotFound) {
+				return Target{}, false, getErr
+			}
 			return *st.Target, true, nil
 		}
 		return Target{}, false, nil
@@ -136,7 +143,7 @@ func (s *Service) listSnapshots(ctx context.Context, loc restic.Location, bucket
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(list, func(sn restic.Snapshot) bool { return !snapshotGuard(bucket)(sn) }), nil
+	return slices.DeleteFunc(list, func(sn restic.Snapshot) bool { return !snapshotGuard(bucket, loc.SnapshotInstance)(sn) }), nil
 }
 
 // tagSummaryPrefix starts the tag of a promoted snapshot (see run.go) that
@@ -255,7 +262,7 @@ func (s *Service) Forget(ctx context.Context, bucket, snapshotID string) error {
 	if !ok {
 		return fmt.Errorf("%w: bucket %q has no snapshot repository", restic.ErrSnapshotNotFound, bucket)
 	}
-	err = s.forget(ctx, loc, []string{snapshotID}, snapshotGuard(bucket))
+	err = s.forget(ctx, loc, []string{snapshotID}, snapshotGuard(bucket, loc.SnapshotInstance))
 	s.invalidate(bucket)
 	if errors.Is(err, restic.ErrForgetRefused) {
 		return fmt.Errorf("%w: %w: snapshot %s is not a whole-bucket snapshot of bucket %q", jobs.ErrInvalidSpec, err, snapshotID, bucket)

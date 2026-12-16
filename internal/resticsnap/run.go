@@ -159,13 +159,20 @@ func (r snapshotRunner) Run(ctx context.Context, h *jobs.Handle) error {
 	switch {
 	case err == nil:
 		s.updateState(spec.Bucket, func(st *bucketState) {
+			if st.InstanceID != run.info.InstanceID {
+				return
+			}
 			st.LastSuccessAt, st.LastSnapshot, st.LastError = s.now(), run.status.Snapshot, ""
 			st.Repository = run.loc.Repository
 		})
 		run.log.Info("resticsnap: snapshot saved", "snapshot", run.status.Snapshot, "keys", run.status.Keys,
 			"materialized", run.status.Materialized, "partials", run.status.Partials, "forgotten", run.status.Forgotten)
 	case ctx.Err() == nil:
-		s.updateState(spec.Bucket, func(st *bucketState) { st.LastError = err.Error() })
+		s.updateState(spec.Bucket, func(st *bucketState) {
+			if st.InstanceID == run.info.InstanceID {
+				st.LastError = err.Error()
+			}
+		})
 	}
 	return err
 }
@@ -255,6 +262,29 @@ func (r *snapRun) run(ctx context.Context) (err error) {
 	if cfg.Target.Kind == TargetBucket && restic.ValidTag(restic.BucketIDTag(r.repo.BucketID)) {
 		r.bucketID = r.repo.BucketID
 	}
+	if cfg.Target.Kind == TargetBacking {
+		if r.info.InstanceID != r.loc.SnapshotInstance {
+			return storage.ErrBucketNotFound
+		}
+		r.bucketID = r.info.InstanceID
+	}
+	// A pre-upgrade configuration can run without another PutConfig.
+	// Bind only unversioned scheduler state to the verified live bucket.
+	bound := false
+	s.updateState(r.bucket, func(st *bucketState) {
+		if st.InstanceID == "" {
+			st.InstanceID = r.info.InstanceID
+			tc := cfg.Target
+			st.Target = &tc
+			if tc.Repo != "" {
+				st.AuxRepo = tc.Repo
+			}
+		}
+		bound = st.InstanceID == r.info.InstanceID
+	})
+	if !bound {
+		return storage.ErrBucketNotFound
+	}
 	r.tags = []string{TagSnapshot, restic.BucketTag(r.bucket)}
 	if r.bucketID != "" {
 		r.tags = append(r.tags, restic.BucketIDTag(r.bucketID))
@@ -268,6 +298,14 @@ func (r *snapRun) run(ctx context.Context) (err error) {
 		return err
 	}
 	r.stage = stagePath(root, r.loc.Repository, r.bucketID, r.bucket)
+	// A legacy auxiliary stage used the bucket name as its directory.
+	// Retire the old path before replacing the scheduler's only reference.
+	if old := s.stateOf(r.bucket).Stage; old != "" && old != r.stage {
+		s.removeStage(r.bucket)
+		if s.stateOf(r.bucket).Stage != "" {
+			return fmt.Errorf("%w: previous snapshot stage is still in use", jobs.ErrConflict)
+		}
+	}
 	lock := s.stageLock(r.stage)
 	lock.Lock()
 	defer lock.Unlock()
@@ -301,7 +339,7 @@ func (r *snapRun) run(ctx context.Context) (err error) {
 	if len(stale) > 0 {
 		// Left by an interrupted or failed run (one run per bucket at a
 		// time). They are never parents, whether forgetting them works.
-		if err := s.forget(ctx, r.loc, stale, snapshotGuard(r.bucket)); err != nil {
+		if err := s.forget(ctx, r.loc, stale, snapshotGuard(r.bucket, r.loc.SnapshotInstance)); err != nil {
 			if ctx.Err() != nil {
 				return err
 			}
@@ -940,7 +978,7 @@ const forgetTimeout = 2 * time.Minute
 func (r *snapRun) forgetDetached(ctx context.Context, id string, complete bool) error {
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgetTimeout)
 	defer cancel()
-	err := r.s.forget(fctx, r.loc, []string{id}, snapshotGuard(r.bucket))
+	err := r.s.forget(fctx, r.loc, []string{id}, snapshotGuard(r.bucket, r.loc.SnapshotInstance))
 	if err != nil {
 		r.warn("resticsnap: could not forget an unverified snapshot", "snapshot", id, "err", err)
 		if complete {
@@ -1081,7 +1119,7 @@ func (r *snapRun) cleanupPartials(ctx context.Context) {
 	}
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgetTimeout)
 	defer cancel()
-	if err := r.s.forget(fctx, r.loc, r.partials, snapshotGuard(r.bucket)); err != nil {
+	if err := r.s.forget(fctx, r.loc, r.partials, snapshotGuard(r.bucket, r.loc.SnapshotInstance)); err != nil {
 		r.warn("resticsnap: could not forget the partial snapshots of a failed run", "err", err)
 	}
 }
@@ -1132,7 +1170,7 @@ func (r *snapRun) finish(ctx context.Context) error {
 	if err := config.WriteFileAtomic(filepath.Join(r.stage, "stamp.json"), raw, 0o600); err != nil {
 		return fmt.Errorf("resticsnap: stamp the stage: %w", err)
 	}
-	if err := r.s.forget(ctx, r.loc, r.partials, snapshotGuard(r.bucket)); err != nil {
+	if err := r.s.forget(ctx, r.loc, r.partials, snapshotGuard(r.bucket, r.loc.SnapshotInstance)); err != nil {
 		if ctx.Err() != nil {
 			return err
 		}
@@ -1260,7 +1298,7 @@ func (r *snapRun) applyRetention(ctx context.Context) {
 	if len(ids) == 0 {
 		return
 	}
-	if err := r.s.forget(ctx, r.loc, ids, snapshotGuard(r.bucket)); err != nil {
+	if err := r.s.forget(ctx, r.loc, ids, snapshotGuard(r.bucket, r.loc.SnapshotInstance)); err != nil {
 		r.status.Warnings = append(r.status.Warnings, "retention: "+err.Error())
 		return
 	}

@@ -46,6 +46,7 @@ const (
 
 // bucketState is the scheduler's state of one bucket.
 type bucketState struct {
+	InstanceID    string    `json:"instanceId,omitempty"`
 	LastAttemptAt time.Time `json:"lastAttemptAt,omitzero"`
 	LastSuccessAt time.Time `json:"lastSuccessAt,omitzero"`
 	LastSnapshot  string    `json:"lastSnapshot,omitempty"`
@@ -157,8 +158,11 @@ func (s *Service) saveState() {
 }
 
 // remember records bucket's configured target and repository.
-func (s *Service) remember(bucket string, t Target, repository string) {
+func (s *Service) remember(bucket, instance string, t Target, repository string) {
 	s.updateState(bucket, func(st *bucketState) {
+		if st.InstanceID != instance {
+			*st = bucketState{InstanceID: instance}
+		}
 		tc := t
 		st.Target = &tc
 		if t.Repo != "" {
@@ -172,8 +176,12 @@ func (s *Service) remember(bucket string, t Target, repository string) {
 
 // rememberedRepo returns the aux repository name last configured for
 // bucket ("" for none).
-func (s *Service) rememberedRepo(bucket string) string {
-	return s.stateOf(bucket).AuxRepo
+func (s *Service) rememberedRepo(bucket, instance string) string {
+	st := s.stateOf(bucket)
+	if st.InstanceID != instance {
+		return ""
+	}
+	return st.AuxRepo
 }
 
 // configChanged drops what is cached about bucket's configuration and has
@@ -475,7 +483,14 @@ type statusDoc struct {
 // the last run, the next scheduled run (none without an enabled
 // configuration) and the active snapshot job.
 func (s *Service) Status(ctx context.Context, bucket string) (json.RawMessage, error) {
+	bi, err := s.router.GetBucket(ctx, bucket)
+	if err != nil {
+		return nil, err
+	}
 	st := s.stateOf(bucket)
+	if st.InstanceID != bi.InstanceID {
+		st = bucketState{}
+	}
 	doc := statusDoc{
 		LastAttemptAt: st.LastAttemptAt, LastSuccessAt: st.LastSuccessAt,
 		LastSnapshot: st.LastSnapshot, LastError: st.LastError,

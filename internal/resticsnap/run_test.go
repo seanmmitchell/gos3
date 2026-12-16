@@ -312,7 +312,7 @@ func TestSnapshotStalePartials(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.rt.BackupTree(context.Background(), loc, dir, restic.TreeOptions{
-		Host: SnapshotHost, Tags: []string{TagSnapshot, restic.BucketTag("b1"), TagPartial},
+		Host: SnapshotHost, Tags: []string{TagSnapshot, restic.BucketTag("b1"), restic.BucketIDTag(loc.SnapshotInstance), TagPartial},
 	}); err != nil {
 		t.Fatal(err)
 	}
