@@ -94,3 +94,73 @@ func TestStorageSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalBannerModes(t *testing.T) {
+	clearEnv(t)
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	if isTerminal(null) {
+		t.Fatal("null device treated as a terminal")
+	}
+	for _, mode := range []string{"--json", "--quiet", "banner"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			var stderr syncBuffer
+			args := []string{"--address", "127.0.0.1:0", "--backend", "memory", "--no-discovery"}
+			if mode != "banner" {
+				args = append(args, mode)
+			}
+			checked := make(chan bool, 1)
+			onServerReady = func(s *server.Server) {
+				defer cancel()
+				_, secret := s.RootCredentials()
+				out := stderr.String()
+				if mode == "banner" {
+					checked <- strings.Contains(out, secret)
+					return
+				}
+				if strings.Contains(out, secret) {
+					checked <- false
+					return
+				}
+				var path string
+				if mode == "--json" {
+					for _, line := range strings.Split(out, "\n") {
+						var msg struct{ CredentialsFile string }
+						if json.Unmarshal([]byte(line), &msg) == nil && msg.CredentialsFile != "" {
+							path = msg.CredentialsFile
+						}
+					}
+				} else {
+					for _, line := range strings.Split(out, "\n") {
+						if _, v, ok := strings.Cut(line, "file="); ok {
+							path = strings.Trim(v, "\"")
+							if strings.HasPrefix(v, "\"") {
+								_ = json.Unmarshal([]byte(v), &path)
+							}
+						}
+					}
+				}
+				data, err := os.ReadFile(path)
+				var keys map[string]string
+				checked <- err == nil && json.Unmarshal(data, &keys) == nil && keys["secretKey"] == secret
+			}
+			defer func() { onServerReady = nil }()
+			if err := serveWithTerminal(ctx, args, &bytes.Buffer{}, &stderr, true); err != nil && !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			select {
+			case ok := <-checked:
+				if !ok {
+					t.Fatal("missing credentials or unexpected disclosure")
+				}
+			default:
+				t.Fatal("server did not reach ready")
+			}
+		})
+	}
+}
