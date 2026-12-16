@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/seanmmitchell/gos3/internal/config"
+	"github.com/seanmmitchell/gos3/internal/iam"
 )
 
 // TestSystemDirPermissionsTightened: a system directory created or
@@ -24,15 +25,19 @@ func TestSystemDirPermissionsTightened(t *testing.T) {
 	if err := os.Chmod(sys, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	settings := filepath.Join(sys, config.SettingsFileName)
-	if err := os.WriteFile(settings, []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(settings, 0o644); err != nil {
-		t.Fatal(err)
+	modes := map[string]os.FileMode{sys: 0o700}
+	for _, file := range []string{config.SettingsFileName, config.RootCredentialsFileName, iam.FileName, config.BackingsFileName} {
+		p := filepath.Join(sys, file)
+		if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		modes[p] = 0o600
 	}
 	tightenSystemPerms(sys, testLogger(t))
-	for p, want := range map[string]os.FileMode{sys: 0o700, settings: 0o600} {
+	for p, want := range modes {
 		fi, err := os.Stat(p)
 		if err != nil {
 			t.Fatal(err)

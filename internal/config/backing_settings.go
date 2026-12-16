@@ -283,10 +283,13 @@ func (s BackingSettings) Apply(base StorageConfig) (StorageConfig, error) {
 	return base, nil
 }
 
+// BackingsFileName names the saved backing definitions in the system directory.
+const BackingsFileName = "backings.json"
+
 // BackingsPath is the overlay path, or empty for an ephemeral server.
 func (c Config) BackingsPath() string {
 	if dir := c.SystemDir(); dir != "" {
-		return filepath.Join(dir, "backings.json")
+		return filepath.Join(dir, BackingsFileName)
 	}
 	return ""
 }
