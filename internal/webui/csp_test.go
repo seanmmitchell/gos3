@@ -295,3 +295,17 @@ func TestInlineScriptHashNormalizesNewlines(t *testing.T) {
 		t.Error("hash taken over the raw bytes")
 	}
 }
+
+func TestEmbeddedAssetSource(t *testing.T) {
+	for _, host := range []string{"localhost:8123", "console.example.org", "127.0.0.1:9090"} {
+		src := strings.TrimSpace(scriptSrc(assetPolicy(cspBefore+cspAfter, host)))
+		if src != "script-src "+host+Prefix+"_nuxt/" {
+			t.Errorf("%q: %s", host, src)
+		}
+	}
+	for _, host := range []string{"", "example.org; script-src *", "example.org/path", "host:65536", "*.example.org", "a@b", "host,other", "host\n"} {
+		if got := assetPolicy(cspBefore+cspAfter, host); got != cspBefore+cspAfter {
+			t.Errorf("accepted %q", host)
+		}
+	}
+}

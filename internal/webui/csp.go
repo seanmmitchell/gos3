@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"path"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -19,7 +21,7 @@ import (
 // script-injection bug (for example in the Markdown preview) instead of
 // letting it read those keys:
 //
-//   - script-src allows the UI's own files plus the SHA-256 hashes of the
+//   - script-src allows only the embedded _nuxt/ asset directory plus the SHA-256 hashes of the
 //     inline scripts of the embedded build (Nuxt's import map, its runtime
 //     config and the color-mode bootstrap), computed from the HTML at startup
 //     so a rebuilt UI keeps working without a manifest. No 'unsafe-inline',
@@ -35,7 +37,7 @@ import (
 //   - object-src, base-uri and form-action are 'none' (the UI never submits a
 //     form natively); frame-ancestors 'none' forbids framing.
 const (
-	cspBefore = "default-src 'self'; script-src 'self'"
+	cspBefore = "default-src 'self'; script-src"
 	cspAfter  = "; style-src 'self' 'unsafe-inline'" +
 		"; img-src 'self' data: blob: http: https:" +
 		"; media-src 'self' blob: http: https:" +
@@ -194,4 +196,24 @@ func executableScriptType(typ string) bool {
 		return true
 	}
 	return false
+}
+
+// CSP host sources cannot be bare paths. Never interpolate an unchecked
+// Host or a forwarded header. A scheme-less host source inherits the page
+// scheme, including when TLS terminates upstream. The embedded asset
+// handler serves files or a 404 and does not redirect into the data plane.
+var assetHost = regexp.MustCompile(`^([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)(?::([0-9]{1,5}))?$`)
+
+func assetPolicy(policy, host string) string {
+	match := assetHost.FindStringSubmatch(host)
+	if match == nil {
+		return policy
+	}
+	if match[2] != "" {
+		port, err := strconv.ParseUint(match[2], 10, 16)
+		if err != nil || port == 0 {
+			return policy
+		}
+	}
+	return strings.Replace(policy, cspBefore, cspBefore+" "+host+Prefix+"_nuxt/", 1)
 }
