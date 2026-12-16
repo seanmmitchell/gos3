@@ -169,7 +169,7 @@ func ListObjects(ctx context.Context, b Backend, bucket string, p ListParams) (L
 		if err != nil {
 			if errors.Is(err, errPageLimit) {
 				marker := res.NextAfter
-				if budget.key > marker && (lastCP == "" || !strings.HasPrefix(budget.key, lastCP)) {
+				if marker == "" {
 					marker = budget.key
 				}
 				if marker > p.After {
@@ -244,7 +244,7 @@ func ListObjectVersions(ctx context.Context, b Backend, bucket string, p Version
 		if err != nil {
 			if errors.Is(err, errPageLimit) {
 				key, vid := res.NextKeyMarker, res.NextVersionIDMarker
-				if budget.key > key && (lastCP == "" || !strings.HasPrefix(budget.key, lastCP)) {
+				if key == "" {
 					key, vid = budget.key, budget.version
 				}
 				if key > p.KeyMarker || (key != "" && key == p.KeyMarker && p.VersionIDMarker != "" && vid != p.VersionIDMarker) {
