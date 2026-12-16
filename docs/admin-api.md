@@ -188,7 +188,7 @@ are backing names); don't put secrets in them.
 { …Info,
   "backend": "fs",             // the default backing: "fs" | "memory" | "s3"
   "dataPath": "/data",         // storage.path ("" when none, e.g. memory or s3 without a path)
-  "goVersion": "go1.25.0", "os": "linux", "arch": "amd64", "numCPU": 8,
+  "goVersion": "go1.27.5", "os": "linux", "arch": "amd64", "numCPU": 8,
   "uptimeSeconds": 1234 }
 
 // Stats
