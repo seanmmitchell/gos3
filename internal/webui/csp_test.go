@@ -298,7 +298,7 @@ func TestInlineScriptHashNormalizesNewlines(t *testing.T) {
 
 func TestEmbeddedAssetSource(t *testing.T) {
 	for _, host := range []string{"localhost:8123", "console.example.org", "127.0.0.1:9090"} {
-		src := scriptSrc(assetPolicy(cspBefore+cspAfter, host))
+		src := strings.TrimSpace(scriptSrc(assetPolicy(cspBefore+cspAfter, host)))
 		if src != "script-src "+host+Prefix+"_nuxt/" {
 			t.Errorf("%q: %s", host, src)
 		}

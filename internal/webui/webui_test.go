@@ -73,7 +73,7 @@ func TestHandlerServesFilesAndFallback(t *testing.T) {
 					t.Errorf("%s = %q, want %q", k, w.Header().Get(k), v)
 				}
 			}
-			if csp := w.Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'self'; script-src") || !strings.HasSuffix(csp, "; frame-ancestors 'none'") {
+			if csp := w.Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'self'; script-src example.com/_gos3/ui/_nuxt/;") || !strings.HasSuffix(csp, "; frame-ancestors 'none'") {
 				t.Errorf("Content-Security-Policy = %q", csp)
 			}
 		})
