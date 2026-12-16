@@ -780,3 +780,45 @@ func TestGenerateKeys(t *testing.T) {
 		seen[a], seen[s] = true, true
 	}
 }
+
+func TestDirectorySyncFailureAfterCommit(t *testing.T) {
+	ctx := t.Context()
+	opts := Options{Dir: t.TempDir()}
+	m, err := Open(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CreateUser(ctx, UserSpec{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	old := syncStateDir
+	defer func() { syncStateDir = old }()
+	called := false
+	syncStateDir = func(string) error { called = true; return errors.New("directory sync failed") }
+	if err := m.DeleteUser(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("directory sync skipped")
+	}
+	syncStateDir = old
+	check := func(m *Manager) {
+		t.Helper()
+		if _, err := m.GetUser(ctx, "alice"); !errors.Is(err, ErrUserNotFound) {
+			t.Fatalf("deleted user visible: %v", err)
+		}
+	}
+	check(m)
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			if _, err := m.CreateUser(ctx, UserSpec{Name: "bob"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		disk, err := Open(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(disk)
+	}
+}
