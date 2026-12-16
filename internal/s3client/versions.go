@@ -43,10 +43,22 @@ type versionEntry struct {
 	StorageClass string `xml:"StorageClass"`
 }
 
-// listVersionsResult is the ListObjectVersions answer. The known scalar
-// children are named so that Entries (",any") receives the <Version> and
-// <DeleteMarker> elements, and whatever else a service adds, in document
-// order; decoding them into two slices would lose their interleaving.
+// versionEntries keeps versions and delete markers interleaved without
+// allocating a version record for every unknown provider extension.
+type versionEntries []versionEntry
+
+func (entries *versionEntries) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	if start.Name.Local != "Version" && start.Name.Local != "DeleteMarker" {
+		return d.Skip()
+	}
+	var entry versionEntry
+	if err := d.DecodeElement(&entry, &start); err != nil {
+		return err
+	}
+	*entries = append(*entries, entry)
+	return nil
+}
+
 type listVersionsResult struct {
 	Name                string `xml:"Name"`
 	Prefix              string `xml:"Prefix"`
@@ -61,7 +73,7 @@ type listVersionsResult struct {
 	CommonPrefixes      []struct {
 		Prefix string `xml:"Prefix"`
 	} `xml:"CommonPrefixes"`
-	Entries []versionEntry `xml:",any"`
+	Entries versionEntries `xml:",any"`
 }
 
 // urlDecoder returns the decoding of encoding-type=url values: the
