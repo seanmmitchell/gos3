@@ -16,7 +16,7 @@ type listBudget struct {
 var errPageLimit = errors.New("storage: remote listing page limit reached without a resumable marker")
 
 func beginListing(ctx context.Context, limit int) (context.Context, *listBudget) {
-	b := &listBudget{remaining: min(64, 4+(limit-1)/8)}
+	b := &listBudget{remaining: 4 * min(16, limit)}
 	return context.WithValue(ctx, listBudgetKey{}, b), b
 }
 

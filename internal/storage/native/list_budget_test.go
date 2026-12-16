@@ -1,10 +1,13 @@
 package native_test
 
 import (
+	"bytes"
 	"fmt"
 	"github.com/seanmmitchell/gos3/internal/s3client/s3clienttest"
 	"github.com/seanmmitchell/gos3/internal/storage"
 	"github.com/seanmmitchell/gos3/internal/storage/native"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -32,12 +35,43 @@ func TestHiddenVersionPageLimit(t *testing.T) {
 func TestDelimiterRestartsShareLimit(t *testing.T) {
 	h := newHarness(t, s3clienttest.Options{}, nil)
 	h.mk("bkt", storage.CreateBucketOptions{})
-	for i := range 12 {
+	for i := range 70 {
 		h.remotePut("nb-bkt", fmt.Sprintf("%02d/file", i), nil, nil)
 	}
 	before := h.remote.Requests.Load()
-	r, err := storage.ListObjectVersions(t.Context(), h, "bkt", storage.VersionListParams{MaxKeys: 8, Delimiter: "/"})
-	if err != nil || !r.IsTruncated || r.NextKeyMarker != "03/" || h.remote.Requests.Load()-before != 4 {
+	r, err := storage.ListObjectVersions(t.Context(), h, "bkt", storage.VersionListParams{MaxKeys: 100, Delimiter: "/"})
+	if err != nil || !r.IsTruncated || r.NextKeyMarker != "63/" || h.remote.Requests.Load()-before != 64 {
 		t.Fatalf("prefixes %+v %v", r, err)
+	}
+}
+
+func TestInvalidRemoteKeyPageLimit(t *testing.T) {
+	h := newHarness(t, s3clienttest.Options{Wrap: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !r.URL.Query().Has("list-type") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			rec := httptest.NewRecorder()
+			next.ServeHTTP(rec, r)
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(bytes.ReplaceAll(rec.Body.Bytes(), []byte("bad</Key>"), []byte("%FF</Key>")))
+		})
+	}}, nil)
+	h.mk("bkt", storage.CreateBucketOptions{})
+	native.SetListPage(h.st, 2)
+	for i := range 10 {
+		h.remotePut("nb-bkt", fmt.Sprintf("%02dbad", i), nil, nil)
+	}
+	h.remotePut("nb-bkt", "z", nil, nil)
+	before := h.remote.Requests.Load()
+	r, err := storage.ListObjects(t.Context(), h, "bkt", storage.ListParams{MaxKeys: 1})
+	if err != nil || !r.IsTruncated || len(r.Objects) != 0 || r.NextAfter == "" || h.remote.Requests.Load()-before != 4 {
+		t.Fatalf("hidden %+v %v", r, err)
+	}
+	next, err := storage.ListObjects(t.Context(), h, "bkt", storage.ListParams{MaxKeys: 1, After: r.NextAfter})
+	if err != nil || len(next.Objects) != 1 || next.Objects[0].Key != "z" {
+		t.Fatalf("resume %+v %v", next, err)
 	}
 }
