@@ -32,3 +32,19 @@ it('shares negative lookups across ports within a scan only', async () => {
     expect(resolve).toHaveBeenCalledTimes(i)
   }
 })
+
+it('queues concurrent names without skipping hosts in a healthy scan', async () => {
+  let seen = 0
+  let peak = 0
+  let active = 0
+  const targets = Array.from({ length: 12 }, (_, i) => 'name' + i + '.invalid')
+  await runScan(planScan({ targets, ports: [8001] }), { resolve: async () => {
+    seen++
+    peak = Math.max(peak, ++active)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    active--
+    return []
+  } })
+  expect(seen).toBe(12)
+  expect(peak).toBe(4)
+})

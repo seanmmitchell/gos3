@@ -151,8 +151,8 @@ feature.
 - At most 2 scans, 4 local discoveries and 8 probes run at once per UI
   server; more get 429 `TooManyRequests` (with `Retry-After`). Scans and
   probes take their slot before reading the request body. The server allows
-  four outstanding system DNS lookups. Additional lookups fail fast until
-  a slot opens. A scan reuses each lookup result, including failures, only
+  four outstanding system DNS lookups. Additional lookups queue within
+  their request deadline. A scan reuses each lookup result, including failures, only
   for its own lifetime.
 - Request bodies are capped (probe 8 KiB, scan 64 KiB): 413 by
   `Content-Length` or as soon as a streamed body passes the cap (the

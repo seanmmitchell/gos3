@@ -159,15 +159,37 @@ const systemResolve: ResolveFn = (hostname, options) => new Promise((resolve, re
 // the actual lookup settles, even after the caller has stopped waiting.
 const MAX_LOOKUPS = 4
 let outstanding = 0
+// Two scans of up to 64 workers and eight standalone probes.
+const waiting = new Set<() => void>()
+
+function waitForSlot(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (waiting.size >= 136) return reject(new Error('Discovery resolver busy'))
+    const abort = () => {
+      waiting.delete(start)
+      reject(signal?.reason)
+    }
+    const start = () => {
+      waiting.delete(start)
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }
+    waiting.add(start)
+    signal?.addEventListener('abort', abort, { once: true })
+  })
+}
 
 async function boundedLookup(resolve: ResolveFn, host: string, options: Parameters<ResolveFn>[1], signal?: AbortSignal) {
   signal?.throwIfAborted()
-  if (outstanding >= MAX_LOOKUPS) throw new Error('Discovery resolver busy')
-  outstanding++
+  if (outstanding >= MAX_LOOKUPS) await waitForSlot(signal)
+  else outstanding++
   try {
+    signal?.throwIfAborted()
     return await resolve(host, options, signal)
   } finally {
-    outstanding--
+    const next = waiting.values().next().value
+    if (next) next()
+    else outstanding--
   }
 }
 
