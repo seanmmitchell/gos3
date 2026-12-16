@@ -99,6 +99,7 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 	if impossiblePrefix(prefix) {
 		return nil
 	}
+	seen := make(map[string]bool)
 	in := s3client.ListInput{Prefix: prefix[:validPrefixLen(prefix)], StartAfter: startAfter(after), MaxKeys: s.pageSize()}
 	for {
 		var page s3client.ListOutput
@@ -110,6 +111,12 @@ func (s *Store) walkCurrent(ctx context.Context, t *target, prefix, after string
 		})
 		if err != nil {
 			return s.remoteErr("ListObjectsV2", t, "", bucketOp, err)
+		}
+		if page.IsTruncated {
+			if seen[page.NextContinuationToken] {
+				return s.remoteErr("ListObjectsV2", t, "", bucketOp, errors.New("remote repeated continuation token"))
+			}
+			seen[page.NextContinuationToken] = true
 		}
 		for _, o := range page.Objects {
 			if prefix != "" && o.Key > prefix && !strings.HasPrefix(o.Key, prefix) {
@@ -204,6 +211,7 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 		}
 		return key > keyMarker || key == keyMarker && vidMarker != ""
 	}
+	var markers versionMarkers
 	checkMarker := vidMarker != "" && strings.HasPrefix(keyMarker, prefix)
 	err := func() error {
 		for {
@@ -261,6 +269,9 @@ func (s *Store) walkVersions(ctx context.Context, t *target, prefix, keyMarker, 
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			if !markers.accept(in, page) {
+				return s.remoteErr("ListObjectVersions", t, "", bucketOp, errors.New("remote repeated version marker"))
+			}
 			in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
 		}
 	}()
@@ -281,6 +292,7 @@ type keyTrack struct {
 
 // rescanKey delivers every version of key, newest first.
 func (s *Store) rescanKey(ctx context.Context, t *target, key string, deliver func(s3client.ObjectAttrs) error) error {
+	var markers versionMarkers
 	in := s3client.VersionListInput{Prefix: key, MaxKeys: s.pageSize()}
 	for {
 		var page s3client.VersionListOutput
@@ -302,6 +314,12 @@ func (s *Store) rescanKey(ctx context.Context, t *target, key string, deliver fu
 		}
 		if !page.IsTruncated || page.NextKeyMarker == "" {
 			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !markers.accept(in, page) {
+			return s.remoteErr("ListObjectVersions", t, "", bucketOp, errors.New("remote repeated version marker"))
 		}
 		in.KeyMarker, in.VersionIDMarker = page.NextKeyMarker, page.NextVersionIDMarker
 	}
@@ -382,4 +400,23 @@ func startAfter(after string) string {
 		return after[:i] + maxCodePoint
 	}
 	return after[:i]
+}
+
+// Version IDs are opaque, so ordering can only be checked for keys.
+// Remember IDs for the current key until the listing moves past it.
+type versionMarkers map[string]bool
+
+func (m *versionMarkers) accept(in s3client.VersionListInput, page s3client.VersionListOutput) bool {
+	if in.KeyMarker != page.NextKeyMarker {
+		*m = nil
+	} else {
+		if *m == nil {
+			*m = make(versionMarkers)
+		}
+		(*m)[in.VersionIDMarker] = true
+		if (*m)[page.NextVersionIDMarker] {
+			return false
+		}
+	}
+	return true
 }

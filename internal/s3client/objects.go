@@ -757,10 +757,17 @@ func (c *Client) ListObjectsV2(ctx context.Context, bucket string, in ListInput)
 // ListObjectsV2. fn returning an error stops the walk with that error.
 func (c *Client) Walk(ctx context.Context, bucket, prefix, startAfter string, fn func(ObjectAttrs) error) error {
 	in := ListInput{Prefix: prefix, StartAfter: startAfter}
+	seen := make(map[string]bool)
 	for {
 		page, err := c.ListObjectsV2(ctx, bucket, in)
 		if err != nil {
 			return err
+		}
+		if page.IsTruncated {
+			if seen[page.NextContinuationToken] {
+				return errors.New("s3client: ListObjectsV2: remote repeated continuation token")
+			}
+			seen[page.NextContinuationToken] = true
 		}
 		for _, o := range page.Objects {
 			if err := fn(o); err != nil {
@@ -769,6 +776,9 @@ func (c *Client) Walk(ctx context.Context, bucket, prefix, startAfter string, fn
 		}
 		if !page.IsTruncated {
 			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		in.ContinuationToken = page.NextContinuationToken
 	}
