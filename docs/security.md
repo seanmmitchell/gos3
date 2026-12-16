@@ -247,6 +247,14 @@ neither as `Resource` nor as `NotResource`: an Allow of `"Action": "*"` with
 namespaces it lists; a Deny's applies to everything not listed). The
 UI's capability flags (`GET /whoami`) reflect only unscoped grants.
 
+An Allow with `NotAction` covers every action allowed by its resources
+except those explicitly excluded. With `"Resource": "*"`, excluding only
+`s3:GetObject` still grants every admin action, including service-level
+configuration changes. For S3-only access, list the required S3 actions
+explicitly, scope the resources to S3 ARNs, or include `admin:*` in the
+exclusions. The namespace restriction on `NotResource` does not apply to
+`NotAction`.
+
 Service-level s3 actions (`s3:ListAllMyBuckets`, requests without a bucket)
 are covered by a statement whose Resource is `*` or an s3 ARN pattern that
 matches every s3 resource: the partition, service, region and account parts

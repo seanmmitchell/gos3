@@ -177,6 +177,8 @@ func TestNotResourceNamespace(t *testing.T) {
 	ctx := context.Background()
 	m := openMem(t)
 	pols := map[string]string{
+		"exceptget":    `{"Statement":[{"Effect":"Allow","NotAction":"s3:GetObject","Resource":"*"}]}`,
+		"s3only":       `{"Statement":[{"Effect":"Allow","NotAction":"s3:GetObject","Resource":"arn:aws:s3:::*"}]}`,
 		"allbutsecret": `{"Statement":[{"Effect":"Allow","Action":"*","NotResource":["arn:aws:s3:::secret","arn:aws:s3:::secret/*"]}]}`,
 		"allbutboss":   `{"Statement":[{"Effect":"Allow","Action":"*","NotResource":"arn:gos3:admin:::user/boss"}]}`,
 		"mixed":        `{"Statement":[{"Effect":"Allow","Action":"*","NotResource":["arn:aws:s3:::secret/*","arn:gos3:admin:::user/boss"]}]}`,
@@ -188,6 +190,8 @@ func TestNotResourceNamespace(t *testing.T) {
 		}
 	}
 	users := map[string][]string{
+		"wide":    {"exceptget"},
+		"scoped":  {"s3only"},
 		"app":     {"allbutsecret"},
 		"ops":     {"allbutboss"},
 		"mix":     {"mixed"},
@@ -203,6 +207,17 @@ func TestNotResourceNamespace(t *testing.T) {
 		want                                bool
 	}
 	for _, c := range []tc{
+		{"wide", "s3:GetObject", "data", "k", "", false},
+		{"wide", "s3:PutObject", "data", "k", "", true},
+		{"wide", "admin:UpdateConfig", "", "", "", true},
+		{"wide", "admin:CreateUser", "", "", AdminUserARN("example"), true},
+		{"wide", "admin:UpdateUser", "", "", AdminUserARN("example"), true},
+		{"wide", "admin:PutPolicy", "", "", AdminPolicyARN("example"), true},
+		{"wide", "admin:CreateAccessKey", "", "", AdminUserARN("example"), true},
+		{"scoped", "admin:UpdateConfig", "", "", "", false},
+		{"scoped", "admin:UpdateUser", "", "", AdminUserARN("example"), false},
+		{"scoped", "s3:PutObject", "data", "k", "", true},
+		{"app", "s3:PutObject", "data", "k", "", true},
 		{"app", "s3:GetObject", "data", "k", "", true},
 		{"app", "s3:GetObject", "secret", "k", "", false},
 		{"app", "admin:UpdateUser", "", "", AdminUserARN("app"), false},

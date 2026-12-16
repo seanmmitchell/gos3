@@ -77,7 +77,17 @@ resources and `arn:gos3:admin:::…` never matches s3 resources. Likewise an
 Allow with `NotResource` covers only the namespaces its list names: `"Action":
 "*"` with `"NotResource": ["arn:aws:s3:::secret/*"]` grants every s3 action
 outside `secret` and no admin action (a Deny with `NotResource` applies to
-everything not listed, as on AWS). New policy
+everything not listed, as on AWS).
+
+An Allow with `NotAction` covers every action allowed by its resources
+except those explicitly excluded. With `"Resource": "*"`, excluding only
+`s3:GetObject` still grants every admin action, including service-level
+configuration changes. For S3-only access, list the required S3 actions
+explicitly, scope the resources to S3 ARNs, or include `admin:*` in the
+exclusions. The namespace restriction on `NotResource` does not apply to
+`NotAction`.
+
+New policy
 documents may only use `arn:gos3:admin:::*` and
 `arn:gos3:admin:::<type>/<name>` with type `user`, `policy`, `bucket` or `backing` (or
 a wildcard pattern of them); other `arn:gos3:` resources are 400
