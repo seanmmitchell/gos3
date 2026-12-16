@@ -232,6 +232,7 @@ func TestSchedulerTick(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer svc.Stop()
 	if st := svc.stateOf("b1"); st.LastSnapshot == "" || st.LastAttemptAt.IsZero() || st.Target == nil {
 		t.Fatalf("reloaded state %+v", st)
 	}
