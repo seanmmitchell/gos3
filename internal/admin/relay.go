@@ -26,6 +26,7 @@ type relayRequest struct {
 
 const maxRelayBody int64 = 5 << 30
 const relayResultHeader = "X-Gos3-Proxy"
+const relayHopHeader = "X-Gos3-Proxy-Hop"
 
 func (a *api) serveProxy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(relayResultHeader, "error")
@@ -34,6 +35,10 @@ func (a *api) serveProxy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Access-Control-Expose-Headers", "X-Gos3-Proxy, ETag, Content-Range, Accept-Ranges, Content-Disposition, x-amz-version-id, x-amz-request-id, x-amz-id-2, x-amz-checksum-crc32, x-amz-checksum-crc32c, x-amz-checksum-crc64nvme, x-amz-checksum-sha1, x-amz-checksum-sha256")
 	fail := func(e *apiError) { writeError(w, e) }
+	if r.Header.Values(relayHopHeader) != nil {
+		fail(badRequest("nested relays are not allowed"))
+		return
+	}
 	if r.Method != http.MethodPost && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD, POST, OPTIONS")
 		fail(errorf(405, codeMethodNotAllowed, "relay requires GET, HEAD or POST"))
@@ -88,8 +93,9 @@ func (a *api) serveProxy(w http.ResponseWriter, r *http.Request) {
 		fail(badRequest("destination must be an absolute HTTP(S) URL without userinfo or fragment"))
 		return
 	}
-	// A relay cannot be used to build another relay hop, even via a base path.
-	if strings.Contains(path.Clean(target.Path), Prefix+"/proxy") {
+	// Refuse the direct route early. A rewriting proxy can obscure the
+	// route, so the receiving relay also checks the hop header.
+	if path.Clean(target.Path) == Prefix+"/proxy" {
 		fail(badRequest("nested relays are not allowed"))
 		return
 	}
@@ -154,6 +160,7 @@ func (a *api) serveProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	upstream.ContentLength = size
+	upstream.Header.Set(relayHopHeader, "1")
 	for name, value := range meta.Headers {
 		lower := strings.ToLower(name)
 		if lower == "host" {

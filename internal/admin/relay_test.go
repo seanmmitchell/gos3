@@ -264,7 +264,7 @@ func TestRelayGuardsAndCancellation(t *testing.T) {
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "http://169.254.169.254/", 302) }))
 	defer redirect.Close()
 	e.do(&rootCreds, "POST", relayPath(t, relayRequest{URL: redirect.URL, Method: "GET"}), nil).expectError(t, 502, "ProxyFailed")
-	for _, name := range []string{"Cookie", "Connection", "X-Forwarded-For", "Proxy-Authorization"} {
+	for _, name := range []string{"Cookie", "Connection", "X-Forwarded-For", "Proxy-Authorization", relayHopHeader} {
 		e.do(&rootCreds, "POST", relayPath(t, relayRequest{URL: redirect.URL, Method: "GET", Headers: map[string]string{name: "bad"}}), nil).expectError(t, 400, codeInvalidRequest)
 	}
 	e.do(&rootCreds, "GET", relayPath(t, relayRequest{URL: redirect.URL, Method: "DELETE"}), nil).expectError(t, 400, codeInvalidRequest)
@@ -313,4 +313,41 @@ func TestRelayHeadMetadata(t *testing.T) {
 	if result.header.Get("Content-Length") != "1234" || result.header.Get("X-Gos3-Proxy-Cache-Control") != "max-age=123" || result.header.Get("X-Gos3-Backing") != "private" {
 		t.Fatal("HEAD metadata changed", result.header)
 	}
+}
+
+func TestRelayHopThroughRewrittenRoute(t *testing.T) {
+	e := newEnv(t)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(relayHopHeader) != "1" {
+			t.Error("missing hop header")
+		}
+		if r.URL.Path == "/files"+Prefix+"/proxy" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		// Model a front end that rewrites an alias or decodes another layer.
+		dest, err := http.NewRequestWithContext(r.Context(), "GET", e.srv.URL+Prefix+"/proxy", nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		dest.Header = r.Header.Clone()
+		res, err := http.DefaultClient.Do(dest)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer res.Body.Close()
+		w.WriteHeader(res.StatusCode)
+		io.Copy(w, res.Body)
+	}))
+	defer front.Close()
+	for _, route := range []string{"/alias", "/%255Fgos3/admin/v1/proxy"} {
+		res := e.do(&rootCreds, "GET", relayPath(t, relayRequest{URL: front.URL + route, Method: "GET"}), nil)
+		res.expectStatus(t, 400)
+		if !strings.Contains(string(res.body), "nested relays") {
+			t.Errorf("unexpected refusal: %s", res.body)
+		}
+	}
+	e.do(&rootCreds, "GET", relayPath(t, relayRequest{URL: front.URL + "/files" + Prefix + "/proxy", Method: "GET"}), nil).expectStatus(t, 200)
 }
