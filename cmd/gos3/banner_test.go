@@ -105,14 +105,18 @@ func TestTerminalBannerModes(t *testing.T) {
 	if isTerminal(null) {
 		t.Fatal("null device treated as a terminal")
 	}
-	for _, mode := range []string{"--json", "--quiet", "banner"} {
+	for _, mode := range []string{"--json", "--quiet", "--json error", "--quiet error", "banner"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			var stderr syncBuffer
 			args := []string{"--address", "127.0.0.1:0", "--backend", "memory", "--no-discovery"}
 			if mode != "banner" {
-				args = append(args, mode)
+				flag, level, _ := strings.Cut(mode, " ")
+				args = append(args, flag)
+				if level != "" {
+					args = append(args, "--log-level", level)
+				}
 			}
 			checked := make(chan bool, 1)
 			onServerReady = func(s *server.Server) {
@@ -128,7 +132,7 @@ func TestTerminalBannerModes(t *testing.T) {
 					return
 				}
 				var path string
-				if mode == "--json" {
+				if strings.HasPrefix(mode, "--json") {
 					for _, line := range strings.Split(out, "\n") {
 						var msg struct{ CredentialsFile string }
 						if json.Unmarshal([]byte(line), &msg) == nil && msg.CredentialsFile != "" {

@@ -173,7 +173,13 @@ func serveWithTerminal(ctx context.Context, args []string, stdout, stderr io.Wri
 		}
 		defer os.Remove(f)
 		credsFile = f
-		logger.Warn("root credentials: the temporary keys were written to a private file, deleted on exit", "file", f)
+		// This one-time path is required even if ordinary warnings are filtered.
+		format, field := "text", "file"
+		if ctl.JSON() {
+			format, field = "json", "credentialsFile"
+		}
+		notice, _ := server.NewLogger(stderr, "warn", format)
+		notice.Warn("root credentials: the temporary keys were written to a private file, deleted on exit", field, f)
 	}
 	go func() {
 		select {

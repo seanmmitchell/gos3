@@ -70,7 +70,7 @@ policies.
 |---|---|
 | `GOS3_ROOT_ACCESS_KEY` + `GOS3_ROOT_SECRET_KEY` (or `auth.root_*` in YAML) | Used as given. The secret is never logged. A secret shorter than 16 characters is accepted with a warning. A published example secret (`change-me-now`, `gos3admin-secret`, `minioadmin`, the AWS documentation key, ...) is refused unless `auth.insecure_demo_credentials` / `GOS3_INSECURE_DEMO_CREDENTIALS=true` is set. |
 | Not set, with a data directory | Generated on first start with a random 20-character access key and 40-character secret, saved to `<data>/.gos3/root-credentials.json` (mode 0600) and reused on later starts. The secret is **never logged**: the startup banner shows it only when standard error is a terminal, otherwise it names the file. The log names the access key and the file. |
-| Not set, memory or s3 backend without a data path | New keys on every start. On a terminal the banner shows the secret; otherwise it is written to a private temporary file (named in the banner and the log) that is deleted on exit. |
+| Not set, memory or s3 backend without a data path | New keys on every start. A visible text banner on a terminal shows the secret. With JSON logging, `--quiet` or non-terminal stderr, a startup warning names a private temporary file containing the keys. It is deleted on exit. |
 
 Logs end up in systems (journald, `docker logs`, Kubernetes log stacks) that
 many more people can read than the data directory, so no secret is written

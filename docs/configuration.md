@@ -289,8 +289,8 @@ owner-only ACL on Windows) for later starts. The secret key is never
 written to the log: the startup banner shows it only when standard error is
 a terminal, and otherwise names the file to read it from. Without a data
 directory (memory or s3 backend, no path) new keys are generated on every start;
-without a terminal they are written to a private temporary file (named in
-the banner and the log) that is deleted on exit. `gos3 keygen` prints a
+with JSON logging, `--quiet` or non-terminal stderr, a warning names the
+private temporary credentials file even at error level. It is deleted on exit. `gos3 keygen` prints a
 random pair you can use instead. See
 [security.md](security.md#root-credentials).
 
