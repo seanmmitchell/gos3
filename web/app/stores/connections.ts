@@ -294,6 +294,13 @@ export const useConnectionsStore = defineStore('connections', () => {
   // Keep revocations outside the shared definitions. A stale tab saving
   // its own definitions cannot roll back another tab's disconnect.
   const epochs = new Map<string, string | undefined>()
+  // A form can outlive the connection object from which it was filled.
+  // Capture the in-memory epoch and check storage again just before use.
+  function credentialGuard(id: string) {
+    const opened = epochs.get(id)
+    return () => opened === readJson<string>(storage('local'), REVOKE_PREFIX + id)
+  }
+
   function reconcileEpoch(c: Connection): void {
     const epoch = readJson<string>(storage('local'), REVOKE_PREFIX + c.id)
     if (epochs.has(c.id) && epochs.get(c.id) !== epoch) {
@@ -869,6 +876,7 @@ export const useConnectionsStore = defineStore('connections', () => {
     hydrate,
     persist,
     syncFromStorage,
+    credentialGuard,
     add,
     update,
     remove,

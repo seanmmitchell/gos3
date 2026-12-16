@@ -91,9 +91,22 @@ const kindItems: { label: string, value: KindChoice, description: string }[] = [
   { label: 'S3-compatible', value: 's3', description: 'AWS, MinIO, Ceph, …' }
 ]
 
+let credentialCurrent: (() => boolean) | undefined
+function checkDisconnect() {
+  if (!credentialCurrent || credentialCurrent()) return true
+  model.value.secretAccessKey = ''
+  open.value = false
+  return false
+}
+
+watch(() => props.connection && store.byId(props.connection.id)?.secretAccessKey, () => {
+  if (open.value) checkDisconnect()
+})
+
 watch(open, (v) => {
   if (!v) return
-  model.value = props.connection ? formFromConnection(props.connection) : formFromInput(props.prefill ?? {})
+  credentialCurrent = props.connection ? store.credentialGuard(props.connection.id) : undefined
+  model.value = props.connection ? formFromConnection(store.byId(props.connection.id) ?? props.connection) : formFromInput(props.prefill ?? {})
   if (!props.connection && !props.prefill?.proxyConnectionId) {
     const current = store.active
     if (current && relayItems.value.some(item => item.value === current.id)) model.value.proxyConnectionId = current.id
@@ -216,6 +229,7 @@ const idConflict = computed(() => (!duplicate.value ? serverIdMatch.value : unde
 // -- test --------------------------------------------------------------------------
 
 async function runTest() {
+  if (!checkDisconnect()) return
   submitted.value = true
   if (errors.value.endpoint || errors.value.region) return
   // Testing signs requests too: same confirmation as saving.
@@ -247,6 +261,7 @@ async function save() {
   try {
     let det = detection.value
     if (model.value.kind === 'auto' && !det && !locked.value) det = await detect()
+    if (!checkDisconnect()) return
     const info = det?.info ?? report.value?.info
     const input = formToInput(model.value, det?.kind ?? report.value?.detectedKind)
     input.name ??= info?.name || props.prefill?.name
