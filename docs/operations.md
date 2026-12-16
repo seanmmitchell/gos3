@@ -436,8 +436,9 @@ Each snapshot run builds its tree in the stage directory
 (`restic.snapshots.stage_dir`, default `.gos3/restic-stage/` in the system
 directory), one subdirectory per repository and bucket, kept between runs
 (see [How a run works](encryption.md#how-a-run-works)). Without a system
-directory each server process uses a private stage in the temporary
-directory.
+directory or explicit stage path each server process uses a private stage
+in the user's cache. Dedicate the stage root to one server. On startup
+it removes unreferenced stages and incomplete work.
 
 - **Plain text**: while a run copies objects into the stage, their content
   is there unencrypted until restic has stored it. Between runs, and after

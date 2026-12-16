@@ -661,8 +661,14 @@ of discarding them. See [operations.md](operations.md#the-data-directory).
   stage holds only placeholders (sparse files without content), and a
   bucket's stage is removed when its snapshot schedule is deleted. Keep
   `restic.snapshots.stage_dir` on a private local file system (the default
-  is `restic-stage/` inside the system directory; without one, each
-  server process uses a private stage in the temporary directory).
+  is `restic-stage/` inside the system directory). Dedicate the directory to
+  one server. On startup it removes unreferenced stages, unstamped trees
+  and work files. Without either configured directory, private stages live
+  under `gos3-restic-stages/` in the user's cache. On Unix and Windows
+  the next startup can reclaim them after the owner process exits.
+  Check earlier releases' temporary directories and any former stage
+  paths separately. Automatic cleanup only covers the current root.
+  Inspect startup warnings if cleanup fails.
 - **Snapshot actions.** Changing a schedule, forgetting snapshots and
   pruning need `admin:PutBucketSnapshots`, snapshotting now
   `admin:RunBucketSnapshot`, and restoring `admin:RestoreBucketSnapshot` on

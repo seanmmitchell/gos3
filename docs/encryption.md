@@ -605,8 +605,11 @@ While a run copies objects into the stage, their content is there in
 placeholders only. A failed or canceled run removes its staged files
 (the next run rebuilds the stage from the parent's manifest), and a
 bucket's stage is removed when its schedule or the bucket is deleted.
-Without a system directory each server process uses a private stage in
-the temporary directory (mode 0700, removed at shutdown).
+At startup the server removes abandoned stages and discards unstamped
+trees and work files under the configured private root. Valid stamped
+placeholder trees survive. Without a system directory or explicit
+stage path, each process uses a private directory in the user's cache,
+removed at shutdown or recovered on the next startup after a crash.
 
 With `restic.snapshots.incremental: false` every object is read and
 written to the stage at every run (restic still stores only new data);

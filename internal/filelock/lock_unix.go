@@ -1,6 +1,6 @@
 //go:build unix
 
-package server
+package filelock
 
 import (
 	"errors"
@@ -8,8 +8,8 @@ import (
 	"syscall"
 )
 
-// lockFile opens (creating) path and takes a non-blocking exclusive flock.
-func lockFile(path string) (*os.File, error) {
+// Open opens (creating) path and takes a non-blocking exclusive flock.
+func Open(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
@@ -23,9 +23,11 @@ func lockFile(path string) (*os.File, error) {
 	if err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errLocked
+			return nil, ErrLocked
 		}
 		return nil, err
 	}
 	return f, nil
 }
+
+const Supported = true

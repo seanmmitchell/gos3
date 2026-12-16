@@ -263,10 +263,11 @@ func (r *snapRun) run(ctx context.Context) (err error) {
 	r.status.Repository = r.loc.Repository
 	r.setStatus()
 
-	root, err := s.ensureStageRoot()
+	root, err := s.useStage()
 	if err != nil {
 		return err
 	}
+	defer s.doneStage()
 	r.stage = stagePath(root, r.loc.Repository, r.bucketID, r.bucket)
 	lock := s.stageLock(r.stage)
 	lock.Lock()

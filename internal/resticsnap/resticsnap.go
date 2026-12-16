@@ -149,15 +149,18 @@ type Service struct {
 	sysDir string
 	// stageMu guards stageDir (empty until first used when tempStage) and
 	// stageChecked.
-	stageMu      sync.Mutex
-	stageDir     string
-	tempStage    bool // the stage is a temporary directory of this process
-	stageChecked map[string]bool
-	spool        int64
-	incremental  bool
-	log          *slog.Logger
-	now          func() time.Time
-	sem          chan struct{}
+	stageMu       sync.Mutex
+	stageDir      string
+	stageLease    *os.File
+	stageStopping bool
+	stageUsers    int
+	tempStage     bool // the stage is a temporary directory of this process
+	stageChecked  map[string]bool
+	spool         int64
+	incremental   bool
+	log           *slog.Logger
+	now           func() time.Time
+	sem           chan struct{}
 
 	// submitMu serializes the check for an active job of a bucket with the
 	// submission of a new one.
@@ -231,6 +234,9 @@ func New(opts Options) (*Service, error) {
 	}
 	if err := s.loadState(); err != nil {
 		return nil, err
+	}
+	if err := s.recoverStages(); err != nil {
+		s.log.Warn("resticsnap: could not recover all abandoned stages", "err", err)
 	}
 	return s, nil
 }
@@ -326,11 +332,9 @@ func (s *Service) ensureStageRoot() (string, error) {
 	s.stageMu.Lock()
 	defer s.stageMu.Unlock()
 	if s.stageDir == "" {
-		dir, err := os.MkdirTemp("", "gos3-restic-stage-")
-		if err != nil {
+		if err := s.makeTemporary(); err != nil {
 			return "", fmt.Errorf("resticsnap: create the stage directory: %w", err)
 		}
-		s.stageDir = dir
 	}
 	root := s.stageDir
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -338,6 +342,9 @@ func (s *Service) ensureStageRoot() (string, error) {
 	}
 	if err := checkPrivateDir(root, !s.stageChecked[root]); err != nil {
 		return "", fmt.Errorf("resticsnap: stage directory %s: %w", root, err)
+	}
+	if err := s.lockPersistentRoot(root); err != nil {
+		return "", fmt.Errorf("resticsnap: lock stage root: %w", err)
 	}
 	s.stageChecked[root] = true
 	return root, nil
@@ -348,12 +355,26 @@ func (s *Service) ensureStageRoot() (string, error) {
 func (s *Service) removeTempStage() {
 	s.stageMu.Lock()
 	defer s.stageMu.Unlock()
+	s.stageStopping = true
+	if s.stageUsers == 0 {
+		s.releaseStageRoot()
+	}
+}
+func (s *Service) releaseStageRoot() {
+	if !s.tempStage && s.stageLease != nil {
+		_ = s.stageLease.Close()
+		s.stageLease = nil
+	}
 	if !s.tempStage || s.stageDir == "" {
 		return
 	}
 	if err := os.RemoveAll(s.stageDir); err != nil {
 		s.log.Warn("resticsnap: could not remove the temporary stage directory", "path", s.stageDir, "err", err)
+		_ = s.stageLease.Close()
+	} else {
+		releaseLease(s.stageLease)
 	}
+	s.stageLease = nil
 	delete(s.stageChecked, s.stageDir)
 	s.stageDir = ""
 }
