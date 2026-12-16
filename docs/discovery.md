@@ -170,7 +170,7 @@ or unavailable, and that the standalone UI's Node server speaks too.
 ```
 
 Receivers ignore their own ID. Because nothing in a datagram is
-authenticated, a server only ever probes the sender:
+authenticated, a receiver restricts new announcement URLs to the sender.
 
 - Datagrams are accepted only from senders on this host or on a directly
   connected subnet (beacons never cross a router legitimately), and never
@@ -191,8 +191,9 @@ authenticated, a server only ever probes the sender:
   times per second in total. At most 1024 senders are tracked; a new one
   replaces the least recently active one.
 - Unicast replies to queries are sent with TTL 1.
-- A `bye` schedules a fresh probe even if its source matches a known peer.
-  The datagram alone never changes health.
+- A `bye` schedules a fresh probe of the named verified peer at its
+  recorded addresses, regardless of the sender. The datagram alone never
+  changes health.
 
 Queriers should send from an ephemeral UDP socket and listen on it for
 the unicast replies; servers do the same, so replies are never delivered to

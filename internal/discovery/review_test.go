@@ -29,7 +29,7 @@ func announceBytes(t *testing.T, id string, urls ...string) []byte {
 // beacon datagrams: senders off the local link are ignored, announced
 // URLs only ever point at the sender (no blind SSRF / port scanning of
 // other hosts through the server), each sender's announces are rate
-// limited, and the sender of a bye is passed on for verification.
+// limited. Shutdown hints are tested separately.
 func TestBeaconSenderRestrictions(t *testing.T) {
 	sink := &recordSink{}
 	clk := newFakeClock()

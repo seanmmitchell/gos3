@@ -84,7 +84,7 @@ func TestPeerTableMergeAndTTL(t *testing.T) {
 		t.Error("unverified address added to verified peer")
 	}
 
-	// Probe failure marks unhealthy; bye too.
+	// Only a failed probe marks the peer unhealthy.
 	tb.probeFailed("p1", "connection refused", clk.Now())
 	p, _ = tb.get("p1")
 	if p.Healthy || p.Error != "connection refused" || !p.Verified {
