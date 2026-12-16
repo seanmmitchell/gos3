@@ -96,7 +96,7 @@ func (b *Backend) ResticRepository(ctx context.Context, bucket string, create bo
 		BucketID:       id,
 		Repository:     loc.Repository,
 		RecordLocation: record,
-		PasswordSource: fmt.Sprintf("field password of %s (hex of %s)", record, filepath.Join(b.sysDir, keysDirName, id)),
+		PasswordSource: fmt.Sprintf("field password of %s (kdf %d)", record, rec.KDF),
 		Initialized:    rec.Initialized,
 	}, loc, nil
 }
@@ -244,5 +244,5 @@ func (s auxRecords) Store(_ context.Context, name string, rec restic.Record) err
 	if err != nil {
 		return err
 	}
-	return writeRecovery(s.b.auxRecordPath(name), rec, key)
+	return writeRecovery(s.b.auxRecordPath(name), rec, restic.PasswordFromKey(key))
 }

@@ -280,7 +280,7 @@ any machine, whether gos3 runs or not.
 | `POST /buckets/{name}/restic/credentials` | `admin:GetResticCredentials` | the repository, password, environment (for s3 backings the backing's `AWS_*` credentials) and `-o` options of one copy (`backing`), for the archive or the snapshots (`purpose`). Every disclosure is logged |
 | `gos3 restic env --server <url> --bucket <name>` | a running server and an access key allowed `admin:GetResticCredentials` | shell statements setting `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` and the rest, through the endpoint above; `--shell bash\|powershell\|json`, `--snapshots` for the snapshot repository |
 | `gos3 restic env --config <file> --bucket <name>` | the server **stopped** (or gone), its configuration (a file, `--data <dir>`, or `--offline` for the `GOS3_*` variables alone) and access to its backings | the same, read from the backings directly: on fs backings from the recovery records (the metadata database is opened read-only to find the bucket's ID); on s3 backings by listing the recovery records of the home (or, without a home, of the container its local records name) and unwrapping the bucket's key with the configured `encryption_key` (see [below](#the-gos3-restic-command)) |
-| By hand | the files | fs backings: the recovery record `.gos3/keys/<bucket-id>.restic.json` holds `repository`, `password` and the bucket's name (`bucket`). s3 backings: the password is the hex encoding of the bucket's master key `<prefix>keys/<bucket-id>.key` once unwrapped with the backing's encryption key, which `gos3 restic env` does for you |
+| By hand | the files | fs backings: the recovery record `.gos3/keys/<bucket-id>.restic.json` holds `repository`, `password` and the bucket's name (`bucket`). s3 backings use the recovery record's KDF version and the unwrapped bucket key, which the offline tools resolve for you |
 
 An s3 repository also needs the backing's credentials (`AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`) and options such as `-o s3.bucket-lookup=path`
@@ -700,3 +700,30 @@ containing tabs or line breaks need a script of their own. This restores content
 and keys only; gos3's restore job also restores the metadata, tags, ACLs
 and retention from the manifest. `restic restore --include /objects/<path>`
 or `restic dump <snapshot-id> /objects/<path>` fetch single objects.
+
+### Bucket repository passwords
+
+New bucket archives use the lower-case hex of 32 bytes from HKDF-SHA256
+with the bucket master key, no salt and info `gos3-restic-password-v1/<bucket-id>`.
+Their recovery record carries `"kdf":1`. Auxiliary repositories still use
+their independent keys. An absent version means the legacy hex encoding
+of the bucket master key. The server continues to read and write those
+archives, but withholds their passwords from the credentials endpoint.
+Migrate before exporting credentials through gos3.
+
+Back up the repository, keys and recovery record together. Stop all
+writers and the server, then run this once per bucket and backing.
+
+```
+gos3 restic migrate-password --config gos3.yaml --backing default --bucket NAME
+```
+
+Use `--bucket-id ID` for a former bucket when its name is ambiguous.
+The command uses the same lookup as offline recovery. For a wrapped
+container outside a configured home, use a separate offline configuration
+pointing the backing's home at that container and prefix. The command
+adds and verifies the derived key, saves the new record, then removes
+the old key. Repeat it after an interruption before restarting the server.
+Older builds cannot use migrated archives. Restore the matching backup
+to roll back. A previously shared legacy password remains a copy of the
+old master key. This operation does not re-encrypt AES256 objects.

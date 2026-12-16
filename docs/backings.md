@@ -664,7 +664,7 @@ Every key is under `<prefix>` in the container's bucket:
 | `data/<bucket-id>/<data-id>` | object data |
 | `parts/<upload-id>/...` | parts of multipart uploads in progress |
 | `keys/<bucket-id>.key` | the bucket's AES master key, wrapped (encrypted) with the encryption key |
-| `keys/<bucket-id>.restic.json` | the bucket's restic recovery record (repository location; no password) |
+| `keys/<bucket-id>.restic.json` | the bucket's restic recovery record (repository location and password derivation version, no password) |
 | `restic/<bucket-id>/` | the bucket's restic repository |
 | `keys/aux/<name>.key`, `keys/aux/<name>.restic.json` | home only: the key (wrapped with the encryption key) and recovery record (no password) of an aux restic repository |
 | `restic-aux/<name>/` | home only: an aux restic repository, holding [whole-bucket snapshots](encryption.md#whole-bucket-snapshots) of buckets without a repository of their own |
@@ -772,7 +772,9 @@ and both need the backing's **encryption key** (`encryption_key`, the KEK),
 which every container of the backing uses. Each bucket's random AES master
 key is stored in its container wrapped with the KEK (AES-256-GCM), so the S3
 service never holds a usable key; restic repository passwords are derived
-from the master key. **Native buckets** store objects as they are: neither
+from the master key with a bucket-specific HKDF label for new repositories.
+See [password migration](encryption.md#bucket-repository-passwords) for older archives.
+**Native buckets** store objects as they are: neither
 AES256 nor restic is offered for them, and AES256 uploads (explicit, or
 through the bucket's default encryption) answer `501 NotImplemented`.
 

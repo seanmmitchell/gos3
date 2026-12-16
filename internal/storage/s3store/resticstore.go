@@ -21,8 +21,8 @@ import (
 //
 //   - the repository of a bucket is restic's s3 backend at
 //     <Bucket>/<Prefix>restic/<bucket-id> on the backing's service, reached
-//     with the backing's current credentials; its password is the hex of
-//     the bucket's master key (restic.PasswordFromKey);
+//     with the backing's current credentials; its password derives from
+//     the master key according to the recovery record;
 //   - the recovery record keys/<bucket-id>.restic.json holds
 //     {initialized, repository, bucket} and never the password, which
 //     derives from the wrapped master key next to it;
@@ -168,7 +168,11 @@ func (b *Backend) resticLocation(ctx context.Context, bk *bucket) (restic.Locati
 	if !ok {
 		return restic.Location{}, fmt.Errorf("%w: s3 backing %q has no access key for restic", storage.ErrEncryptionUnavailable, b.opts.Name)
 	}
-	return repo.Location(restic.PasswordFromKey(master), b.resticCacheDir()), nil
+	rec, err := b.recovery.Load(ctx, bk.id)
+	if err != nil {
+		return restic.Location{}, err
+	}
+	return restic.BucketLocation(repo.Location("", b.resticCacheDir()), master, bk.id, rec)
 }
 
 // prepareRestic makes sure the repository of bk exists (see

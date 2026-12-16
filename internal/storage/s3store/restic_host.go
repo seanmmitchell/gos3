@@ -20,8 +20,8 @@ import (
 //
 //   - a bucket's repository is the one its restic-archived versions go to
 //     (<Bucket>/<Prefix>restic/<bucket-id>, see resticstore.go), with the
-//     recovery record keys/<bucket-id>.restic.json; its password is the hex
-//     of the bucket's master key keys/<bucket-id>.key, unwrapped with the
+//     recovery record keys/<bucket-id>.restic.json; its password derives
+//     from the bucket's master key keys/<bucket-id>.key, unwrapped with the
 //     backing's KEK;
 //   - an aux repository <name> (whole-bucket snapshots of buckets that keep
 //     no repository of their own) is <Bucket>/<Prefix>restic-aux/<name>,
@@ -123,7 +123,7 @@ func (b *Backend) ResticRepository(ctx context.Context, bucket string, create bo
 		BucketID:       bk.id,
 		Repository:     loc.Repository,
 		RecordLocation: b.s3URL(b.recoveryObject(bk.id)),
-		PasswordSource: fmt.Sprintf("hex of the master key %s, unwrapped with the backing's encryption_key", b.s3URL(b.keyObject(bk.id))),
+		PasswordSource: fmt.Sprintf("derived from the master key %s, unwrapped with the backing's encryption_key", b.s3URL(b.keyObject(bk.id))),
 		Initialized:    initialized,
 		EnvNames:       envNames(loc.Env),
 		Options:        slices.Clone(loc.Options),
@@ -329,6 +329,8 @@ type ResticRecord struct {
 	// Object is the record's key and KeyObject the key of the wrapped key
 	// the repository's password derives from, both with the prefix.
 	Object, KeyObject string
+	// ETag permits conditional offline updates to the recovery record.
+	ETag string
 }
 
 // ListResticRecords reads the restic recovery records of the s3 backing
@@ -366,7 +368,7 @@ func ListResticRecords(ctx context.Context, c *s3client.Client, bucket, prefix s
 	r := remote{c: c, bucket: bucket}
 	recs := out[:0]
 	for _, rec := range out {
-		data, _, err := r.getBytes(ctx, rec.Object, maxKeyObject)
+		data, attrs, err := r.getBytes(ctx, rec.Object, maxKeyObject)
 		switch {
 		case s3client.IsNotFound(err):
 			continue // deleted since it was listed
@@ -376,6 +378,7 @@ func ListResticRecords(ctx context.Context, c *s3client.Client, bucket, prefix s
 		if err := json.Unmarshal(data, &rec.Record); err != nil {
 			return nil, fmt.Errorf("%w: restic recovery record %s is damaged: %v", storage.ErrEncryptionUnavailable, rec.Object, err)
 		}
+		rec.ETag = attrs.ETag
 		recs = append(recs, rec)
 	}
 	return recs, nil
