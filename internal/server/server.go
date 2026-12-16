@@ -541,7 +541,7 @@ func loadServerID(dir string, log *slog.Logger) (string, error) {
 
 // tightenSystemPerms removes the group and other permission bits of the
 // system directory and of the secret files in it (root-credentials.json,
-// iam.json, settings.json) when they are set. MkdirAll and
+// iam.json, settings.json, backings.json) when they are set. MkdirAll and
 // config.WriteFileAtomic apply 0700/0600 only when they create a path; a
 // directory pre-created by an operator or a container volume, or restored
 // from a backup that did not keep modes, would otherwise stay readable by
@@ -556,6 +556,7 @@ func tightenSystemPerms(dir string, log *slog.Logger) {
 		filepath.Join(dir, config.RootCredentialsFileName),
 		filepath.Join(dir, iam.FileName),
 		filepath.Join(dir, config.SettingsFileName),
+		filepath.Join(dir, config.BackingsFileName),
 	} {
 		fi, err := os.Stat(p)
 		if err != nil {
