@@ -55,9 +55,11 @@ the settings to review before you expose a server.
   running on the UI's origin could read it, which is why object responses
   are sandboxed (see [Object responses](#object-responses)) and the
   embedded UI is served with a Content-Security-Policy whose `script-src`
-  allows only the UI's own files and the hashes of its build's inline
-  scripts (no `unsafe-inline`/`unsafe-eval`), so injected markup cannot run
-  script. `connect-src` stays open to any http(s) origin because the UI
+  limits external scripts to the console host's `/_gos3/ui/_nuxt/` path
+  and accepts hashed inline scripts from the build. Serve the console on
+  a DNS name or IPv4 address. Reverse proxies must preserve the original
+  Host (including port) and must never redirect asset URLs to bucket paths.
+  Use a dedicated console origin when a proxy cannot enforce that rule. `connect-src` stays open to any http(s) origin because the UI
   talks to every S3 endpoint the user adds.
 
 ### Root credentials
