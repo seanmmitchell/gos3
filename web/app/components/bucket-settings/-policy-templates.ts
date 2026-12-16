@@ -110,10 +110,18 @@ export function applyBucketTemplate(currentText: string, id: BucketPolicyTemplat
   if (id === 'user-readonly') {
     for (const statement of tpl.Statement) {
       const base = statement.Sid
+      if (!base) continue
+      const family = new RegExp('^' + base + '(?:-[0-9]+)?$')
+      const match = existing.find(s => s.Sid && family.test(s.Sid)
+        && JSON.stringify(s.Principal) === JSON.stringify(statement.Principal)
+        && !existing.some(other => other.Sid === s.Sid && other !== s))
+      if (match?.Sid) {
+        statement.Sid = match.Sid
+        continue
+      }
       let suffix = 1
       for (;;) {
-        const prior = existing.find(s => s.Sid === statement.Sid)
-        if (!prior || JSON.stringify(prior.Principal) === JSON.stringify(statement.Principal)) break
+        if (!existing.some(s => s.Sid === statement.Sid)) break
         statement.Sid = `${base}-${++suffix}`
       }
     }

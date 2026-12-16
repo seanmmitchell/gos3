@@ -366,4 +366,8 @@ it.each([['alice.smith', 'alicesmith'], ['alice', 'bob'], ['a+b', 'a.b']])('pres
   expect(doc.Statement).toHaveLength(4)
   expect(new Set(doc.Statement.map(s => s.Sid)).size).toBe(4)
   expect(doc.Statement.map(s => s.Principal.AWS[0])).toEqual([first, first, second, second])
+  doc.Statement.splice(0, 2)
+  const reapplied = applyBucketTemplate(JSON.stringify(doc), 'user-readonly', 'photos', { user: second, onReplace })
+  expect(JSON.parse(reapplied)).toEqual(doc)
+  expect(replacements).toBe(2)
 })

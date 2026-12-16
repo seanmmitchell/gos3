@@ -171,7 +171,7 @@ async function reset() {
           </div>
         </div>
         <p class="text-xs text-muted">
-          {{ template.description }} Statements are added to the current policy (same Sid = replaced).
+          {{ template.description }} Reapplying a template updates its statements. User grants are matched by user.
         </p>
       </div>
 
