@@ -127,6 +127,9 @@ describe('review round 2: global concurrency limits', () => {
       const result = handler(event)
       await new Promise<void>(resolve => setImmediate(resolve))
       expect(scanGate.waiters).toHaveLength(1)
+      const { runScan } = await import('~~/server/utils/discovery/scan')
+      const signal = vi.mocked(runScan).mock.lastCall?.[1]?.signal
+      expect(signal?.aborted).toBe(false)
       expect(scanSlots.inUse).toBe(1)
       await vi.advanceTimersByTimeAsync(299_999)
       expect(scanSlots.inUse).toBe(1)
@@ -134,6 +137,7 @@ describe('review round 2: global concurrency limits', () => {
       expect(scanSlots.inUse).toBe(0)
       expect(await result).toMatchObject({ error: { code: 'RequestTimeout' } })
       expect(event.status).toBe(504)
+      expect(signal?.aborted).toBe(true)
     } finally {
       vi.useRealTimers()
     }
