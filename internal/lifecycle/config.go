@@ -464,7 +464,7 @@ func (r *Rule) validate() error {
 		if (t.StorageClass == "STANDARD_IA" || t.StorageClass == "ONEZONE_IA") && *t.NoncurrentDays < 30 {
 			return s3err.ErrInvalidArgument.WithMessage("'NoncurrentDays' in NoncurrentVersionTransition action must be greater than or equal to 30 for storageClass '%s'", t.StorageClass)
 		}
-		if err := validateNewer(t.NewerNoncurrentVersions, "NoncurrentVersionTransition"); err != nil {
+		if err := validateNewer(t.NewerNoncurrentVersions, "NoncurrentVersionTransition", r.Filter != nil); err != nil {
 			return err
 		}
 		maxNCTransitionDays = max(maxNCTransitionDays, *t.NoncurrentDays)
@@ -474,7 +474,7 @@ func (r *Rule) validate() error {
 		if n.NoncurrentDays == nil || *n.NoncurrentDays <= 0 || *n.NoncurrentDays > math.MaxInt32 {
 			return s3err.ErrInvalidArgument.WithMessage("'NoncurrentDays' for NoncurrentVersionExpiration action must be a positive integer")
 		}
-		if err := validateNewer(n.NewerNoncurrentVersions, "NoncurrentVersionExpiration"); err != nil {
+		if err := validateNewer(n.NewerNoncurrentVersions, "NoncurrentVersionExpiration", r.Filter != nil); err != nil {
 			return err
 		}
 		if maxNCTransitionDays >= 0 && *n.NoncurrentDays <= maxNCTransitionDays {
@@ -493,7 +493,10 @@ func (r *Rule) validate() error {
 	return nil
 }
 
-func validateNewer(n *int, action string) error {
+func validateNewer(n *int, action string, hasFilter bool) error {
+	if n != nil && !hasFilter {
+		return s3err.ErrInvalidRequest.WithMessage("'NewerNoncurrentVersions' requires a Filter element")
+	}
 	if n != nil && (*n <= 0 || *n > MaxNewerNoncurrentVersions) {
 		return s3err.ErrInvalidArgument.WithMessage("'NewerNoncurrentVersions' for %s action must be a positive integer up to %d", action, MaxNewerNoncurrentVersions)
 	}

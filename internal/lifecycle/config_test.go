@@ -328,6 +328,52 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestNewerNoncurrentNeedsFilter(t *testing.T) {
+	tests := []struct {
+		name string
+		xml  string
+		code string
+	}{
+		{
+			name: "expiration with legacy prefix",
+			xml:  doc(`<Prefix>logs/</Prefix><Status>Enabled</Status><NoncurrentVersionExpiration><NoncurrentDays>30</NoncurrentDays><NewerNoncurrentVersions>10</NewerNoncurrentVersions></NoncurrentVersionExpiration>`),
+			code: "InvalidRequest",
+		},
+		{
+			name: "transition with legacy prefix",
+			xml:  doc(`<Prefix>logs/</Prefix><Status>Enabled</Status><NoncurrentVersionTransition><NoncurrentDays>30</NoncurrentDays><StorageClass>GLACIER</StorageClass><NewerNoncurrentVersions>10</NewerNoncurrentVersions></NoncurrentVersionTransition>`),
+			code: "InvalidRequest",
+		},
+		{
+			name: "empty filter",
+			xml:  doc(`<Filter/><Status>Enabled</Status><NoncurrentVersionExpiration><NoncurrentDays>30</NoncurrentDays><NewerNoncurrentVersions>10</NewerNoncurrentVersions></NoncurrentVersionExpiration>`),
+		},
+		{
+			name: "prefix filter",
+			xml:  doc(`<Filter><Prefix>logs/</Prefix></Filter><Status>Enabled</Status><NoncurrentVersionExpiration><NoncurrentDays>30</NoncurrentDays><NewerNoncurrentVersions>10</NewerNoncurrentVersions></NoncurrentVersionExpiration>`),
+		},
+		{
+			name: "legacy prefix without newer limit",
+			xml:  doc(`<Prefix>logs/</Prefix><Status>Enabled</Status><NoncurrentVersionExpiration><NoncurrentDays>30</NoncurrentDays></NoncurrentVersionExpiration>`),
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.xml))
+			if tc.code == "" {
+				if err != nil {
+					t.Fatalf("Parse: unexpected error %v", err)
+				}
+				return
+			}
+			var se *s3err.Error
+			if !errors.As(err, &se) || se.Code != tc.code {
+				t.Fatalf("error = %v, want %s", err, tc.code)
+			}
+		})
+	}
+}
+
 func TestValidateDirect(t *testing.T) {
 	// Validate is usable on programmatically built configurations.
 	c := &Configuration{Rules: []Rule{{ID: "x", Filter: &Filter{}, Status: StatusEnabled, Expiration: &Expiration{Days: ptr(1)}}}}
