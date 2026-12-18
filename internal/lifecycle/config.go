@@ -198,6 +198,18 @@ func isMidnightUTC(t time.Time) bool {
 // raw request body. Errors are *s3err.Error values (MalformedXML,
 // InvalidArgument, InvalidRequest, InvalidTag or MaxMessageLengthExceeded).
 func Parse(data []byte) (*Configuration, error) {
+	return parse(data, false)
+}
+
+// ParseStored decodes a lifecycle configuration already stored by the server.
+// Documents written before the NewerNoncurrentVersions Filter check existed
+// are still accepted; writes through PutBucketLifecycleConfiguration keep
+// using the stricter Parse.
+func ParseStored(data []byte) (*Configuration, error) {
+	return parse(data, true)
+}
+
+func parse(data []byte, stored bool) (*Configuration, error) {
 	if len(data) > MaxConfigSize {
 		return nil, s3err.ErrMaxMessageLengthExceeded.WithMessage("The lifecycle configuration exceeds the maximum allowed size of %d bytes.", MaxConfigSize)
 	}
@@ -215,7 +227,7 @@ func Parse(data []byte) (*Configuration, error) {
 		}
 		return nil, s3err.ErrMalformedXML
 	}
-	if err := c.Validate(); err != nil {
+	if err := c.validate(stored); err != nil {
 		return nil, err
 	}
 	if err := c.assignIDs(); err != nil {
@@ -313,6 +325,10 @@ func generateID() (string, error) {
 // with an empty ID are accepted (Parse assigns one). The returned error is an
 // *s3err.Error.
 func (c *Configuration) Validate() error {
+	return c.validate(false)
+}
+
+func (c *Configuration) validate(stored bool) error {
 	if len(c.Rules) == 0 {
 		return s3err.ErrMalformedXML
 	}
@@ -329,14 +345,14 @@ func (c *Configuration) Validate() error {
 			}
 			ids[r.ID] = true
 		}
-		if err := r.validate(); err != nil {
+		if err := r.validate(stored); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (r *Rule) validate() error {
+func (r *Rule) validate(stored bool) error {
 	if utf8.RuneCountInString(r.ID) > MaxIDLength {
 		return s3err.ErrInvalidArgument.WithMessage("ID length should not exceed allowed limit of %d", MaxIDLength).
 			With("ArgumentName", "ID").With("ArgumentValue", truncate(r.ID, MaxIDLength))
@@ -464,7 +480,7 @@ func (r *Rule) validate() error {
 		if (t.StorageClass == "STANDARD_IA" || t.StorageClass == "ONEZONE_IA") && *t.NoncurrentDays < 30 {
 			return s3err.ErrInvalidArgument.WithMessage("'NoncurrentDays' in NoncurrentVersionTransition action must be greater than or equal to 30 for storageClass '%s'", t.StorageClass)
 		}
-		if err := validateNewer(t.NewerNoncurrentVersions, "NoncurrentVersionTransition"); err != nil {
+		if err := validateNewer(t.NewerNoncurrentVersions, "NoncurrentVersionTransition", r.Filter != nil, stored); err != nil {
 			return err
 		}
 		maxNCTransitionDays = max(maxNCTransitionDays, *t.NoncurrentDays)
@@ -474,7 +490,7 @@ func (r *Rule) validate() error {
 		if n.NoncurrentDays == nil || *n.NoncurrentDays <= 0 || *n.NoncurrentDays > math.MaxInt32 {
 			return s3err.ErrInvalidArgument.WithMessage("'NoncurrentDays' for NoncurrentVersionExpiration action must be a positive integer")
 		}
-		if err := validateNewer(n.NewerNoncurrentVersions, "NoncurrentVersionExpiration"); err != nil {
+		if err := validateNewer(n.NewerNoncurrentVersions, "NoncurrentVersionExpiration", r.Filter != nil, stored); err != nil {
 			return err
 		}
 		if maxNCTransitionDays >= 0 && *n.NoncurrentDays <= maxNCTransitionDays {
@@ -493,7 +509,10 @@ func (r *Rule) validate() error {
 	return nil
 }
 
-func validateNewer(n *int, action string) error {
+func validateNewer(n *int, action string, hasFilter, stored bool) error {
+	if n != nil && !hasFilter && !stored {
+		return s3err.ErrInvalidRequest.WithMessage("'NewerNoncurrentVersions' requires a Filter element")
+	}
 	if n != nil && (*n <= 0 || *n > MaxNewerNoncurrentVersions) {
 		return s3err.ErrInvalidArgument.WithMessage("'NewerNoncurrentVersions' for %s action must be a positive integer up to %d", action, MaxNewerNoncurrentVersions)
 	}

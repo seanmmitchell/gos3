@@ -165,7 +165,7 @@ func (s *Server) bucketLifecycle(ctx context.Context, bucket string) *lifecycle.
 	if hit {
 		return cfg
 	}
-	cfg, err = lifecycle.Parse(raw)
+	cfg, err = lifecycle.ParseStored(raw)
 	if err != nil {
 		// Remembered as nil, so an invalid document is not parsed again
 		// on every request.

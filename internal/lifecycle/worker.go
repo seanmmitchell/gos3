@@ -312,7 +312,7 @@ func (w *Worker) loadConfig(ctx context.Context, bucket string) (*Configuration,
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := Parse(data)
+	cfg, err := ParseStored(data)
 	if err != nil {
 		return nil, fmt.Errorf("invalid stored configuration: %w", err)
 	}
