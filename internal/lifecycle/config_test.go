@@ -374,6 +374,20 @@ func TestNewerNoncurrentNeedsFilter(t *testing.T) {
 	}
 }
 
+func TestParseStoredAllowsLegacyNewerWithoutFilter(t *testing.T) {
+	xml := doc(`<Prefix>logs/</Prefix><Status>Enabled</Status><NoncurrentVersionExpiration><NoncurrentDays>30</NoncurrentDays><NewerNoncurrentVersions>10</NewerNoncurrentVersions></NoncurrentVersionExpiration>`)
+	if _, err := Parse([]byte(xml)); err == nil {
+		t.Fatal("Parse accepted NewerNoncurrentVersions with only the legacy Prefix")
+	}
+	c, err := ParseStored([]byte(xml))
+	if err != nil {
+		t.Fatalf("ParseStored: %v", err)
+	}
+	if len(c.Rules) != 1 || c.Rules[0].NoncurrentVersionExpiration == nil || c.Rules[0].NoncurrentVersionExpiration.NewerNoncurrentVersions == nil || *c.Rules[0].NoncurrentVersionExpiration.NewerNoncurrentVersions != 10 {
+		t.Fatalf("ParseStored lost the legacy newer-noncurrent limit: %+v", c.Rules)
+	}
+}
+
 func TestValidateDirect(t *testing.T) {
 	// Validate is usable on programmatically built configurations.
 	c := &Configuration{Rules: []Rule{{ID: "x", Filter: &Filter{}, Status: StatusEnabled, Expiration: &Expiration{Days: ptr(1)}}}}

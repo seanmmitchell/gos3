@@ -446,7 +446,7 @@ func (s *Server) handleGetBucketLifecycle(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return err
 	}
-	cfg, err := lifecycle.Parse(raw)
+	cfg, err := lifecycle.ParseStored(raw)
 	if err != nil {
 		s.log.LogAttrs(ctx, slog.LevelError, "s3: stored lifecycle configuration is invalid",
 			slog.String("request_id", rc.requestID), slog.String("bucket", rc.bucket), slog.String("error", err.Error()))
