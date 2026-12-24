@@ -447,7 +447,9 @@ ListObjectsV2, ListParts and GetObjectAttributes.
   tags give `InvalidTag` (not verified against AWS).
 - `PutBucketLifecycleConfiguration` accepts
   `x-amz-transition-default-minimum-object-size` but does not echo it, and
-  rejects a rule with neither `Filter` nor `Prefix` (`MalformedXML`).
+  rejects a rule with neither `Filter` nor `Prefix` (`MalformedXML`). A rule
+  with `NewerNoncurrentVersions` and only the legacy top-level `Prefix` is
+  rejected with `InvalidRequest`, as on AWS.
 - Multipart checksums: UploadPart without a checksum is accepted on an upload
   created with a `ChecksumAlgorithm` (the server computes it). An upload
   created without an algorithm gets a CRC64NVME full-object checksum at
