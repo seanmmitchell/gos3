@@ -24,7 +24,7 @@
 # Base images are pinned by digest; Dependabot proposes updates. Change the
 # tag and the digest together (both stages use the same image).
 
-FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS build
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 ENV PNPM_HOME=/pnpm \
     NUXT_TELEMETRY_DISABLED=1 \
     CI=true
@@ -43,7 +43,7 @@ RUN --mount=type=cache,id=gos3-pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --offline && \
     pnpm build
 
-FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
